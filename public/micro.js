@@ -21,8 +21,8 @@
     "#bar.rec #mic{width:0;opacity:0;margin-left:-6px;overflow:hidden;pointer-events:none;animation:none}" +
     "#inp.rec{color:transparent;caret-color:transparent}" +
     "#inp.rec::placeholder{color:transparent}" +
-    "#lv{position:absolute;display:none;align-items:center;justify-content:flex-start;white-space:nowrap;overflow:hidden;" +
-    "pointer-events:none;color:#fff;font-size:16px;font-family:inherit;box-sizing:border-box}" +
+    "#lv{position:absolute;display:none;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;overflow:hidden;" +
+    "pointer-events:none;color:#fff;font-size:16px;line-height:24px;font-family:inherit;box-sizing:border-box}" +
     "#lv.on{display:flex}" +
     "#lv .w{display:inline-block;margin-right:.3em;animation:wIn .26s ease both}" +
     "#lv .w.i{color:#aeb3bc}" +
@@ -48,7 +48,8 @@
   function place() {
     lv.style.left = inp.offsetLeft + "px"; lv.style.top = inp.offsetTop + "px";
     lv.style.width = inp.offsetWidth + "px"; lv.style.height = inp.offsetHeight + "px";
-    lv.style.paddingLeft = lv.style.paddingRight = "6px";
+    var cs = getComputedStyle(inp);
+    lv.style.padding = cs.paddingTop + " " + cs.paddingRight + " " + cs.paddingBottom + " " + cs.paddingLeft;
   }
   function words(t) { return String(t).split(/\s+/).filter(Boolean); }
   function show(final, interim) {
@@ -67,11 +68,10 @@
       }
       s.classList.toggle("i", it[1]);
     });
-    // texte court : collé à gauche ; texte long : on garde les derniers mots visibles
-    lv.style.justifyContent = "flex-start";
-    if (lv.scrollWidth > lv.clientWidth + 1) lv.style.justifyContent = "flex-end";
-    // la zone de saisie contient toujours le vrai texte (final + provisoire)
+    // la zone de saisie contient toujours le vrai texte (final + provisoire) : elle s'étire toute seule
     inp.value = (base + " " + final + " " + interim).replace(/\s+/g, " ").trim();
+    place();
+    lv.scrollTop = lv.scrollHeight;                  // texte long : on garde les derniers mots visibles
   }
   function clearOverlay() {
     spans = []; lv.textContent = ""; lv.classList.remove("on");
