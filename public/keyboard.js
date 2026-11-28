@@ -1,4 +1,4 @@
-// Jarvis : quand le clavier monte, l'image ne rétrécit plus. Seule la barre d'écriture remonte.
+// Jarvis : quand le clavier monte, l'image ne rétrécit plus. Seule la barre d'écriture remonte (les messages la suivent).
 (function () {
   var art = document.getElementById("art"), bar = document.getElementById("bar"), ms = document.getElementById("msgs");
   if (!art || !bar || !ms) return;
@@ -10,12 +10,12 @@
     if (kb > 120) {
       art.style.height = max + "px";
       bar.style.transform = "translateY(-" + kb + "px)";
-      ms.style.bottom = "calc(12% + " + kb + "px)";
+      art.style.setProperty("--kb", kb + "px");
       ms.scrollTop = ms.scrollHeight;
     } else {
       art.style.height = "";
       bar.style.transform = "";
-      ms.style.bottom = "";
+      art.style.setProperty("--kb", "0px");
     }
   }
   window.addEventListener("resize", fix);
