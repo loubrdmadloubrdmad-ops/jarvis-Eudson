@@ -116,7 +116,7 @@ html,body{height:100%;margin:0;background:#000;overflow:hidden;
     <div id="bar">
       <div id="prev"><div class="thumb"><img id="pimg" alt="Photo"><button id="pdel" type="button" aria-label="Retirer la photo">&times;</button></div></div>
       <button class="ib" id="plus" type="button" aria-label="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-      <input id="inp" type="text" placeholder="Parle à Jarvis" autocomplete="off" enterkeyhint="send">
+      <textarea id="inp" rows="1" placeholder="Parle à Jarvis" autocomplete="off" enterkeyhint="send"></textarea>
       <button class="ib" id="mic" type="button" aria-label="Micro"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button class="ib" id="send" type="button" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </div>
@@ -397,8 +397,6 @@ mic.addEventListener("click", () => {
   rec.start();
 });
 </script>
-</body>
-</html>
 <script src="install.js"></script>
 <script src="actions.js"></script>
 <script src="voice.js"></script>
@@ -407,6 +405,8 @@ mic.addEventListener("click", () => {
 <script src="memory.js"></script>
 <script src="prof.js"></script>
 <script src="links.js"></script>
-<script src="prof.js"></script>
-<script src="links.js"></script>
 <script src="github.js"></script>
+<script src="chat.js"></script>
+<script src="micro.js"></script>
+</body>
+</html>
