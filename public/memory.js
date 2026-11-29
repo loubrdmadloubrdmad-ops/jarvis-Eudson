@@ -56,3 +56,8 @@
     return f.call(this, u, o);
   };
 })();
+
+// Branche les commandes vocales (ouvrir des applis, écrire sur WhatsApp, appeler) : le code est dans operer.js
+(function () {
+  try { var s = document.createElement("script"); s.src = "operer.js"; document.head.appendChild(s); } catch (e) {}
+})();
