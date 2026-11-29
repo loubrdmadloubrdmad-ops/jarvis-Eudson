@@ -234,4 +234,4 @@ public class WakeService extends Service {
         stopLoop();
         super.onDestroy();
     }
-            }
+    }
