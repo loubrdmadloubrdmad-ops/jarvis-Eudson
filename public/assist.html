@@ -97,6 +97,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
 </main>
 <form id="f" autocomplete="off"><input id="in" placeholder="Écris à Jarvis" enterkeyhint="send"><button aria-label="Envoyer">→</button></form>
 
+<script src="operer.js"></script>
 <script>
 (function () {
   var $ = function (i) { return document.getElementById(i); };
@@ -104,7 +105,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   var NATIVE = Q.get("native") === "1";
   if (NATIVE) document.documentElement.classList.add("native");
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0;
+  var hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0, wantAgain = false;
   function ls(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
 
   // ---------- États ----------
@@ -174,11 +175,17 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     stopTalk(); touch(); showKb(false);
     setState("think"); $("txt").textContent = text; $("card").classList.remove("on");
     var reply, links = [];
+    wantAgain = false;
     try {
-      var body = { message: text, history: hist }; if (ls("jarvis_prof", "0") === "1") body.prof = true;
-      var r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      var d = {}; try { d = await r.json(); } catch (e) {}
-      reply = d.reply || ("Erreur du serveur (" + r.status + ")"); links = Array.isArray(d.links) ? d.links : [];
+      var op = null;
+      try { op = window.jarvisOps ? await window.jarvisOps.handle(text) : null; } catch (e) { op = null; }   // ordre pour le téléphone (WhatsApp, applis, appels)
+      if (op) { reply = op.reply; wantAgain = !!op.again; }
+      else {
+        var body = { message: text, history: hist }; if (ls("jarvis_prof", "0") === "1") body.prof = true;
+        var r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        var d = {}; try { d = await r.json(); } catch (e) {}
+        reply = d.reply || ("Erreur du serveur (" + r.status + ")"); links = Array.isArray(d.links) ? d.links : [];
+      }
     } catch (e) { reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion."; }
     hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10);
     show(reply, links); speak(reply); touch();
@@ -200,7 +207,11 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   // ---------- Voix ----------
   var talkT = 0;
   function stopTalk() { try { audio.pause(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} clearTimeout(talkT); if (state === "talk") setState("idle"); }
-  function endTalk() { if (state === "talk" || state === "think") { setState("idle"); say("Une autre question ?"); chips(); } touch(); }
+  function endTalk() {
+    if (state === "talk" || state === "think") { setState("idle"); say("Une autre question ?"); chips(); }
+    touch();
+    if (wantAgain) { wantAgain = false; setTimeout(listen, 350); }      // Jarvis vient de poser une question (oui / non, à qui…) : il t'écoute tout de suite
+  }
   async function speak(reply) {
     var t = plain(reply);
     if (ls("jarvis_voice", "on") === "off") { endTalk(); return; }
