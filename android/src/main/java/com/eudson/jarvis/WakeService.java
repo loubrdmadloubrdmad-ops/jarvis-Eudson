@@ -8,7 +8,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioFormat;
@@ -19,6 +18,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 
+import java.util.Locale;
+
 /** Écoute « Hey Jarvis » en arrière-plan (même écran éteint) et ouvre l'interface de Jarvis par-dessus l'écran verrouillé. */
 public class WakeService extends Service {
 
@@ -26,7 +27,7 @@ public class WakeService extends Service {
     static final String CH_CALL = "jarvis_appel";
     static final String ACT_STOP = "com.eudson.jarvis.WAKE_STOP";
     static final String ACT_RESUME = "com.eudson.jarvis.WAKE_RESUME";
-    static final float THRESHOLD = 0.55f;
+    static final float THRESHOLD = 0.35f;      // plus bas = plus sensible (0.55 était trop strict pour une vraie voix)
 
     static volatile boolean running = false;
 
@@ -37,6 +38,8 @@ public class WakeService extends Service {
     private AudioRecord ar;
     private WakeEngine eng;
     private long lastTrigger = 0;
+    private long lastNotif = 0;
+    private float shownScore = 0f;
 
     static void resume(Context c) {
         if (!running) return;
@@ -71,21 +74,38 @@ public class WakeService extends Service {
         return START_STICKY;
     }
 
-    private void startFg() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Jarvis écoute", NotificationManager.IMPORTANCE_LOW));
+    private Notification listenNotif(String text) {
         PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, WakeService.class).setAction(ACT_STOP), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CH_LISTEN)
+        return new Notification.Builder(this, CH_LISTEN)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Jarvis écoute")
-            .setContentText("Dis « Hey Jarvis »")
+            .setContentText(text)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(new Notification.Action.Builder(0, "Arrêter", stop).build())
             .build();
-        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+    }
+
+    private void startFg() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Jarvis écoute", NotificationManager.IMPORTANCE_LOW));
+        startForeground(1, listenNotif("Dis « Hey Jarvis »"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         running = true;
+    }
+
+    /** Montre le score dans la notification pour qu'on puisse régler la sensibilité avec des chiffres. */
+    private void showScore(float score) {
+        long now = System.currentTimeMillis();
+        if (now - lastNotif < 600) return;
+        if (score < 0.10f && shownScore < 0.10f) return;
+        lastNotif = now;
+        shownScore = score;
+        try {
+            getSystemService(NotificationManager.class).notify(1,
+                listenNotif(String.format(Locale.US, "Dis « Hey Jarvis » · score %.2f / %.2f", score, THRESHOLD)));
+        } catch (Exception e) { }
     }
 
     private void startLoop() {
@@ -98,6 +118,19 @@ public class WakeService extends Service {
         loop = false;
         running = false;
         if (th != null) th.interrupt();
+    }
+
+    /** Monte le volume quand la voix est faible (micro de téléphone, voix à distance). */
+    private static void boost(short[] b) {
+        double sum = 0;
+        for (short v : b) sum += (double) v * v;
+        double rms = Math.sqrt(sum / b.length);
+        if (rms < 150 || rms > 2500) return;        // silence : on ne gonfle pas le bruit ; déjà fort : rien à faire
+        double g = Math.min(6.0, 2500.0 / rms);
+        for (int i = 0; i < b.length; i++) {
+            int v = (int) (b[i] * g);
+            b[i] = (short) Math.max(-32768, Math.min(32767, v));
+        }
     }
 
     private void run() {
@@ -121,7 +154,9 @@ public class WakeService extends Service {
                     n += r;
                 }
                 if (n < buf.length) continue;
+                boost(buf);
                 float score = eng.feed(buf);
+                showScore(score);
                 long now = System.currentTimeMillis();
                 if (score >= THRESHOLD && now > ignoreUntil && now - lastTrigger > 4000) {
                     lastTrigger = now;
@@ -199,4 +234,4 @@ public class WakeService extends Service {
         stopLoop();
         super.onDestroy();
     }
-    }
+            }
