@@ -1,0 +1,202 @@
+package com.eudson.jarvis;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+
+/** Écoute « Hey Jarvis » en arrière-plan (même écran éteint) et ouvre l'interface de Jarvis par-dessus l'écran verrouillé. */
+public class WakeService extends Service {
+
+    static final String CH_LISTEN = "jarvis_ecoute";
+    static final String CH_CALL = "jarvis_appel";
+    static final String ACT_STOP = "com.eudson.jarvis.WAKE_STOP";
+    static final String ACT_RESUME = "com.eudson.jarvis.WAKE_RESUME";
+    static final float THRESHOLD = 0.55f;
+
+    static volatile boolean running = false;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile boolean loop = false;
+    private volatile boolean paused = false;
+    private Thread th;
+    private AudioRecord ar;
+    private WakeEngine eng;
+    private long lastTrigger = 0;
+
+    static void resume(Context c) {
+        if (!running) return;
+        try { c.startService(new Intent(c, WakeService.class).setAction(ACT_RESUME)); } catch (Exception e) { }
+    }
+
+    @Override
+    public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public int onStartCommand(Intent i, int flags, int id) {
+        String a = i == null ? null : i.getAction();
+        if (ACT_STOP.equals(a)) {
+            getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("wake", false).apply();
+            stopLoop();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (ACT_RESUME.equals(a)) {
+            if (eng != null) eng.reset();
+            paused = false;
+            return START_STICKY;
+        }
+        try {
+            startFg();
+        } catch (Exception e) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!loop) startLoop();
+        return START_STICKY;
+    }
+
+    private void startFg() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Jarvis écoute", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, WakeService.class).setAction(ACT_STOP), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, CH_LISTEN)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Jarvis écoute")
+            .setContentText("Dis « Hey Jarvis »")
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(new Notification.Action.Builder(0, "Arrêter", stop).build())
+            .build();
+        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        running = true;
+    }
+
+    private void startLoop() {
+        loop = true;
+        th = new Thread(this::run, "jarvis-wake");
+        th.start();
+    }
+
+    private void stopLoop() {
+        loop = false;
+        running = false;
+        if (th != null) th.interrupt();
+    }
+
+    private void run() {
+        try {
+            if (eng == null) eng = new WakeEngine(this);
+        } catch (Throwable e) {
+            running = false;
+            stopSelf();
+            return;
+        }
+        short[] buf = new short[WakeEngine.CHUNK];
+        long ignoreUntil = System.currentTimeMillis() + 2500;
+        while (loop) {
+            try {
+                if (paused) { release(); Thread.sleep(300); continue; }
+                if (ar == null && !open()) { Thread.sleep(2000); continue; }
+                int n = 0;
+                while (n < buf.length && loop && !paused) {
+                    int r = ar.read(buf, n, buf.length - n);
+                    if (r <= 0) { Thread.sleep(40); break; }
+                    n += r;
+                }
+                if (n < buf.length) continue;
+                float score = eng.feed(buf);
+                long now = System.currentTimeMillis();
+                if (score >= THRESHOLD && now > ignoreUntil && now - lastTrigger > 4000) {
+                    lastTrigger = now;
+                    trigger();
+                }
+            } catch (InterruptedException e) {
+                break;
+            } catch (Throwable e) {
+                try { Thread.sleep(500); } catch (InterruptedException x) { break; }
+            }
+        }
+        release();
+        if (eng != null) { eng.close(); eng = null; }
+    }
+
+    private boolean open() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
+        try {
+            int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            ar = new AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, Math.max(min, WakeEngine.CHUNK * 2 * 6));
+            if (ar.getState() != AudioRecord.STATE_INITIALIZED) { ar.release(); ar = null; return false; }
+            ar.startRecording();
+            return true;
+        } catch (Exception e) {
+            ar = null;
+            return false;
+        }
+    }
+
+    private void release() {
+        if (ar != null) {
+            try { ar.stop(); } catch (Exception e) { }
+            try { ar.release(); } catch (Exception e) { }
+            ar = null;
+        }
+    }
+
+    /** « Hey Jarvis » entendu : on libère le micro, on allume l'écran et on ouvre l'interface par-dessus l'écran verrouillé. */
+    private void trigger() {
+        paused = true;
+        if (eng != null) eng.reset();
+        main.postDelayed(() -> paused = false, 90000);   // sécurité : on réécoute au bout d'1 min 30 quoi qu'il arrive
+        main.post(() -> {
+            try {
+                PowerManager pm = getSystemService(PowerManager.class);
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "jarvis:appel");
+                wl.acquire(8000);
+            } catch (Exception e) { }
+            Intent i = new Intent(this, AssistActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                nm.createNotificationChannel(new NotificationChannel(CH_CALL, "Appel de Jarvis", NotificationManager.IMPORTANCE_HIGH));
+                PendingIntent pi = PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                Notification n = new Notification.Builder(this, CH_CALL)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle("Jarvis")
+                    .setContentText("Je t'écoute…")
+                    .setCategory(Notification.CATEGORY_ALARM)
+                    .setFullScreenIntent(pi, true)
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(8000)
+                    .build();
+                nm.notify(2, n);
+            } catch (Exception e) { }
+            try { startActivity(i); } catch (Exception e) { }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        stopLoop();
+        super.onDestroy();
+    }
+    }
