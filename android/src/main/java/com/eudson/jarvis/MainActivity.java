@@ -52,14 +52,14 @@ public class MainActivity extends Activity {
     // Le micro du site (SpeechRecognition) n'existe pas dans une WebView : on le remplace par le micro d'Android.
     static final String SHIM =
         "(function(){"
-        + "function R(){this.lang='fr-FR';this.interimResults=false;this.continuous=false;}"
+        + "function R(){this.lang='fr-FR';this.interimResults=true;this.continuous=false;}"
         + "R.prototype.start=function(){window.__jr=this;window.JarvisApp.listen(this.lang||'fr-FR');};"
         + "R.prototype.stop=function(){window.JarvisApp.stopListening();};"
         + "R.prototype.abort=R.prototype.stop;"
         + "window.SpeechRecognition=R;window.webkitSpeechRecognition=R;"
         + "window.__jv=function(e,t){var r=window.__jr;if(!r)return;"
         + "if(e==='start'&&r.onstart)r.onstart();"
-        + "else if(e==='result'&&r.onresult)r.onresult({results:[[{transcript:t}]]});"
+        + "else if((e==='result'||e==='partial')&&r.onresult){var x=[{transcript:t}];x.isFinal=(e==='result');r.onresult({resultIndex:0,results:[x]});}"
         + "else if(e==='error'&&r.onerror)r.onerror({error:t});"
         + "else if(e==='end'&&r.onend)r.onend();};"
         + "})();";
@@ -272,7 +272,10 @@ public class MainActivity extends Activity {
             public void onRmsChanged(float v) { }
             public void onBufferReceived(byte[] b) { }
             public void onEndOfSpeech() { }
-            public void onPartialResults(Bundle p) { }
+            public void onPartialResults(Bundle p) {
+                ArrayList<String> l = p.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (l != null && !l.isEmpty() && !l.get(0).isEmpty()) js("partial", l.get(0));
+            }
             public void onEvent(int t, Bundle p) { }
             public void onError(int e) { js("error", "code-" + e); js("end", ""); }
             public void onResults(Bundle r) {
@@ -284,7 +287,7 @@ public class MainActivity extends Activity {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         sr.startListening(i);
     }
 
@@ -352,4 +355,4 @@ public class MainActivity extends Activity {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-                    }
+                                  }
