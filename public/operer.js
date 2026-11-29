@@ -1,0 +1,203 @@
+// Jarvis : opérer le téléphone par la voix.
+// « Ouvre YouTube », « Écris à Maman sur WhatsApp que j'arrive », « Appelle Jean » : Jarvis comprend, demande confirmation, puis le fait.
+// Les actions passent par le pont Android « JarvisOps » (dans l'appli Jarvis). Sur le site seul, il explique qu'il faut l'appli.
+(function () {
+  if (window.jarvisOps) return;
+
+  function bridge() { return window.JarvisOps || null; }
+  function ls(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function norm(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/[^a-z0-9+ ]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function done(reply, again, card) { return { reply: reply, again: !!again, card: !!card }; }
+  function isAnswer(x) { return x && typeof x === "object" && x.reply !== undefined; }
+  function confirmOn() { return ls("jarvis_confirm", "1") !== "0"; }
+
+  var NO_APP = "Cette commande marche dans l'appli Android Jarvis. Installe le dernier APK, mon gars.";
+  var YES = /^(oui|ouais|ouaip|yes|ok|okay|d accord|dac|vas y|go|envoie|envoyer|envoi|confirme|c est bon|appelle|fais le|fait le)\b/;
+  var NON = /^(non|nan|annule|annuler|stop|laisse tomber|laisse|pas maintenant|surtout pas)\b/;
+  var OPEN = /^(?:(?:jarvis|dis)[ ,]+)?(?:(?:peux tu|pourrais tu|tu peux)\s+)?(?:ouvre|ouvrir|lance|lancer|demarre|demarrer)(?: moi)?\s+((?:(?:l|la|le|les|mon|ma|mes|d|de|du|des|application|appli|app)\s+)*)(.+)$/;
+  var SETUP = /\b(configure|configurer|active|activer|autorise|autoriser|prepare|preparer)\b.*\b(commandes?|whatsapp|accessibilite|operations?)\b/;
+  var CONF_OFF = /\b(sans (?:me )?(?:demander|confirmation)|ne me demande plus|plus besoin de confirm\w*)\b/;
+  var CONF_ON = /\b(demande moi (?:la )?confirmation|redemande moi|confirmation (?:avant|obligatoire))\b/;
+  var OPS = /\b(ouvre|ouvrir|lance|lancer|demarre|demarrer|appelle|appeler|telephone|whatsapp|watsap|whats app|ecris|ecrire|envoie|envoyer|dis a|dis lui|message|sms|texto|configure|configurer)\b/;
+
+  var P = null;                       // question en attente (confirmation, nom du contact, texte du message…)
+  function ask_(p) { p.t = Date.now(); P = p; }
+
+  // ---------- Comprendre l'ordre ----------
+  async function intent(text) {
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 9000) : 0;
+    try {
+      var r = await fetch("/api/intent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text }), signal: ctrl ? ctrl.signal : undefined
+      });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch (e) { return null; }
+    finally { clearTimeout(timer); }
+  }
+
+  // ---------- Contacts ----------
+  async function resolve(q, again) {
+    if (q && typeof q === "object") return { num: q.p, name: q.n };
+    q = String(q || "").trim();
+    var digits = q.replace(/[^\d+]/g, "");
+    if (digits.replace(/\D/g, "").length >= 7) return { num: digits, name: q };          // un numéro dit tel quel
+    var raw = String(bridge().findContact(q));
+    if (raw === "need:contacts") {
+      try { bridge().setup(); } catch (e) {}
+      return done("J'ai besoin d'accéder à tes contacts. Autorise-les, puis redis-moi la commande.");
+    }
+    var list = [];
+    try { list = JSON.parse(raw); } catch (e) { list = []; }
+    if (!list.length) {
+      ask_({ kind: "who", next: again });
+      return done("Je ne trouve pas « " + q + " » dans tes contacts. Dis-moi son nom exact ou son numéro.", true);
+    }
+    if (list.length > 1) {
+      ask_({ kind: "choose", list: list, next: again });
+      return done("J'en ai trouvé plusieurs : " + list.map(function (c) { return c.n; }).join(", ") + ". Lequel ?", true);
+    }
+    return { num: list[0].p, name: list[0].n };
+  }
+
+  // ---------- Actions ----------
+  function openApp(name) {
+    var B = bridge();
+    if (!B) return done(NO_APP);
+    name = String(name || "").trim();
+    var label = String(B.openApp(name) || "");
+    return label ? done("J'ouvre " + label + ".") : done("Je ne trouve pas l'appli « " + name + " » sur ton téléphone.");
+  }
+
+  async function wa(contact, text) {
+    var B = bridge();
+    if (!B) return done(NO_APP);
+    if (!contact) { ask_({ kind: "who", next: function (c) { return wa(c, text); } }); return done("À qui je l'envoie ?", true); }
+    if (!text) { ask_({ kind: "text", next: function (tx) { return wa(contact, tx); } }); return done("Qu'est-ce que je lui écris ?", true); }
+    var c = await resolve(contact, function (cc) { return wa(cc, text); });
+    if (isAnswer(c)) return c;
+    var run = function () {
+      var r = String(B.whatsapp(c.num, text));
+      if (r === "ok") return done("J'envoie ton message à " + c.name + ".");
+      if (r === "manual") return done("Le message pour " + c.name + " est écrit dans WhatsApp, il te reste à appuyer sur envoyer. Pour que j'envoie tout seul, dis : configure les commandes.");
+      return done("Je ne trouve pas WhatsApp sur ce téléphone.");
+    };
+    if (confirmOn()) {
+      ask_({ kind: "confirm", run: run });
+      return done("Je dis à " + c.name + " sur WhatsApp : « " + text + " » Dis oui pour envoyer, ou non.", true, true);
+    }
+    return run();
+  }
+
+  async function call(contact) {
+    var B = bridge();
+    if (!B) return done(NO_APP);
+    if (!contact) { ask_({ kind: "who", next: function (c) { return call(c); } }); return done("Qui je dois appeler ?", true); }
+    var c = await resolve(contact, function (cc) { return call(cc); });
+    if (isAnswer(c)) return c;
+    var run = function () {
+      var r = String(B.call(c.num));
+      return r === "ok" ? done("J'appelle " + c.name + ".") : done("J'ai composé le numéro de " + c.name + ", appuie sur appeler.");
+    };
+    if (confirmOn()) {
+      ask_({ kind: "confirm", run: run });
+      return done("J'appelle " + c.name + ". Dis oui pour lancer l'appel, ou non.", true, true);
+    }
+    return run();
+  }
+
+  function setup() {
+    var B = bridge();
+    if (!B) return done(NO_APP);
+    try { B.setup(); } catch (e) {}
+    return done("Je lance la configuration. Autorise les contacts et le téléphone, puis active « Jarvis (commandes) » dans l'accessibilité. Je te guide à l'écran.");
+  }
+
+  // ---------- Réponse à une question que Jarvis vient de poser ----------
+  async function followUp(raw, t) {
+    var p = P; P = null;
+    if (Date.now() - p.t > 90000) return undefined;
+    if (p.kind === "confirm") {
+      if (YES.test(t)) return p.run();
+      if (NON.test(t)) return done("D'accord, j'annule.");
+      return undefined;                                                    // autre chose : c'est une nouvelle demande
+    }
+    if (NON.test(t)) return done("D'accord, j'annule.");
+    if (p.kind === "who" || p.kind === "text") return p.next(raw);
+    if (p.kind === "choose") {
+      var hit = p.list.filter(function (c) { var n = norm(c.n); return n === t || (t.length > 1 && (n.indexOf(t) >= 0 || t.indexOf(n) >= 0)); });
+      if (hit.length === 1) return p.next(hit[0]);
+      var num = parseInt(t, 10);
+      if (num >= 1 && num <= p.list.length) return p.next(p.list[num - 1]);
+      P = p; p.t = Date.now();
+      return done("Je n'ai pas compris lequel. Dis le nom complet.", true);
+    }
+    return undefined;
+  }
+
+  // ---------- Point d'entrée : rend null si ce n'est pas une commande ----------
+  async function handle(text) {
+    var raw = String(text || "").trim();
+    if (!raw) return null;
+    var t = norm(raw);
+    if (P) { var f = await followUp(raw, t); if (f !== undefined) return f; }
+    if (CONF_OFF.test(t)) { lsSet("jarvis_confirm", "0"); return done("C'est noté : j'enverrai et j'appellerai sans te demander. Dis « demande-moi confirmation » pour revenir en arrière."); }
+    if (CONF_ON.test(t)) { lsSet("jarvis_confirm", "1"); return done("C'est noté : je te demanderai confirmation avant d'envoyer un message ou d'appeler."); }
+    if (SETUP.test(t) && t.split(" ").length < 14) return setup();
+    var m = OPEN.exec(t);
+    if (m && m[2].split(" ").length <= 4) return openApp(m[2]);
+    if (!OPS.test(t) || t.split(" ").length > 70) return null;
+    var it = await intent(raw);
+    if (!it) return null;
+    if (it.action === "open_app" && it.app) return openApp(it.app);
+    if (it.action === "whatsapp") return wa(it.contact, it.text);
+    if (it.action === "call") return call(it.contact);
+    return null;
+  }
+
+  window.jarvisOps = { handle: handle, setup: setup, state: function () { try { return JSON.parse(bridge().state()); } catch (e) { return null; } } };
+
+  // ---------- Dans l'écran principal : on se branche devant « ask » ----------
+  if (typeof window.ask === "function" && typeof add === "function" && typeof msgs !== "undefined") {
+    var st = document.createElement("style");
+    st.textContent =
+      ".opsc{align-self:flex-start;display:flex;gap:8px;margin:-2px 0 4px 4px;animation:in .25s ease both}" +
+      ".opsc button{border:0;border-radius:999px;padding:10px 18px;font:600 14px system-ui,sans-serif;cursor:pointer}" +
+      ".opsc .ok{background:#d9dde4;color:#000}.opsc .no{background:#1b1b1e;color:#e8ebf0;border:1px solid rgba(255,255,255,.25)}";
+    document.head.appendChild(st);
+
+    var orig = window.ask, working = false;
+    var repondre = function (text, r) {
+      add(text, "u");
+      add(r.reply, "j");
+      if (r.card) {
+        var box = document.createElement("div"); box.className = "opsc";
+        var ok = document.createElement("button"); ok.className = "ok"; ok.textContent = "Oui, vas-y";
+        var no = document.createElement("button"); no.className = "no"; no.textContent = "Annuler";
+        var fin = function (w) { box.remove(); window.ask(w); };
+        ok.onclick = function () { fin("oui"); }; no.onclick = function () { fin("non"); };
+        box.append(ok, no); msgs.appendChild(box); msgs.scrollTop = msgs.scrollHeight;
+      }
+      try { record(text, false, r.reply); } catch (e) {}
+      try { speak(r.reply); } catch (e) {}
+      history.push({ role: "user", content: text }, { role: "assistant", content: r.reply });
+      history = history.slice(-10);
+    };
+    window.ask = function (text) {
+      if (!text || working || (typeof busy !== "undefined" && busy) || (typeof pending !== "undefined" && pending)) return orig(text);
+      working = true;
+      return handle(text).then(function (r) {
+        working = false;
+        if (!r) return orig(text);
+        document.querySelectorAll(".opsc").forEach(function (b) { b.remove(); });
+        repondre(String(text), r);
+      }, function () { working = false; return orig(text); });
+    };
+  }
+})();
