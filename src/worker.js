@@ -1,4 +1,5 @@
 import { handleGithub } from "./github.js";
+import { handleIntent } from "./intent.js";
 
 const SYSTEM =
   "Tu es Jarvis, l'assistant personnel d'Eudson, qui vit en Haïti. Tu es un vrai pote intelligent, pas un robot de service. " +
@@ -154,6 +155,10 @@ export default {
     const gh = await handleGithub(request, env, url);
     if (gh) return gh;
 
+    // ---- Commandes vocales : comprendre « ouvre YouTube », « écris à Maman sur WhatsApp… » (code dans src/intent.js) ----
+    const it = await handleIntent(request, env, url);
+    if (it) return it;
+
     // ---- Voix : transforme un texte en audio avec ta voix ElevenLabs ----
     if (url.pathname === "/api/speak" && request.method === "POST") {
       if (!env.ELEVENLABS_API_KEY || !env.ELEVENLABS_VOICE_ID) {
@@ -252,8 +257,11 @@ export default {
     try { body = await request.json(); }
     catch { return json(400, { reply: "Requête invalide." }); }
 
-    const message = String(body.message || "").trim().slice(0, 6000) || (body.image ? "Regarde cette photo et dis-moi ce que tu vois." : "");
-    const image = typeof body.image === "string" && body.image.length < 2500000 ? body.image : "";
+    // une ou plusieurs photos (6 au maximum) : "images" (liste) ou, pour l'ancienne version de l'appli, "image"
+    const rawImgs = Array.isArray(body.images) && body.images.length ? body.images : (body.image ? [body.image] : []);
+    const images = rawImgs.filter((x) => typeof x === "string" && x.length > 0 && x.length < 2500000).slice(0, 6);
+    const image = images[0] || "";
+    const message = String(body.message || "").trim().slice(0, 6000) || (images.length > 1 ? "Regarde ces photos et dis-moi ce que tu vois." : (image ? "Regarde cette photo et dis-moi ce que tu vois." : ""));
     const mime = body.mime === "image/png" ? "image/png" : "image/jpeg";
     if (!message && !image) return json(400, { reply: "Message vide." });
 
@@ -273,7 +281,7 @@ export default {
     const sys = prof ? PROF_SYSTEM : (codeMode ? SYSTEM + CODE_RULES : SYSTEM);
 
     const parts = [];
-    if (image) parts.push({ inline_data: { mime_type: mime, data: image } });
+    for (const d of images) parts.push({ inline_data: { mime_type: mime, data: d } });
     parts.push({ text: message });
     contents.push({ role: "user", parts });
 
@@ -306,7 +314,7 @@ export default {
 
     const appeler = async (model, rapide) => {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), (codeMode || prof) ? 40000 : 9000);   // 9 s en discussion, 40 s pour du code ou un cours
+      const t = setTimeout(() => ctrl.abort(), (codeMode || prof) ? 40000 : (images.length ? 25000 : 9000));   // 9 s en discussion, 25 s avec des photos, 40 s pour du code ou un cours
       try {
         return await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
