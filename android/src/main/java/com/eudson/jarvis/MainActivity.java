@@ -5,14 +5,19 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.NotificationManager;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -207,8 +212,14 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.loadUrl(SITE);
+        web.loadUrl(startUrl());
+        if (!isAssist()) web.postDelayed(this::wakeBoot, 1500);
     }
+
+    /** Page à ouvrir au démarrage (l'interface « Hey Jarvis » la remplace). */
+    protected String startUrl() { return SITE; }
+
+    protected boolean isAssist() { return false; }
 
     // ---------- pont entre le site et Android ----------
     class Bridge {
@@ -230,6 +241,23 @@ public class MainActivity extends Activity {
         public void stopSay() {
             runOnUiThread(() -> { if (tts != null) tts.stop(); talk(false); });
         }
+
+        @JavascriptInterface
+        public void closeAssist() { runOnUiThread(() -> finish()); }
+
+        @JavascriptInterface
+        public void heySetup() { runOnUiThread(() -> wakeSetup(true)); }
+
+        @JavascriptInterface
+        public void heyStop() {
+            runOnUiThread(() -> {
+                prefs().edit().putBoolean("wake", false).apply();
+                startService(new Intent(MainActivity.this, WakeService.class).setAction(WakeService.ACT_STOP));
+            });
+        }
+
+        @JavascriptInterface
+        public String heyState() { return prefs().getBoolean("wake", false) ? (WakeService.running ? "on" : "starting") : "off"; }
     }
 
     void js(String ev, String text) {
@@ -294,6 +322,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == 3 || code == 4) { wakeSetup(false); return; }
         if (code == 1 && wantListen) {
             wantListen = false;
             if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) {
@@ -304,6 +333,98 @@ public class MainActivity extends Activity {
                 js("end", "");
             }
         }
+    }
+
+    // ---------- « Hey Jarvis » : écoute en arrière-plan ----------
+    boolean setupRunning = false, waitingSettings = false;
+    int setupTried = 0;
+
+    SharedPreferences prefs() { return getSharedPreferences("jarvis", MODE_PRIVATE); }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingSettings) { waitingSettings = false; wakeSetup(false); }
+    }
+
+    void wakeBoot() {
+        if (prefs().getBoolean("wake", false)) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startWake();
+            return;
+        }
+        if (prefs().getBoolean("wake_no", false)) return;
+        new AlertDialog.Builder(this)
+            .setTitle("Activer « Hey Jarvis » ?")
+            .setMessage("Jarvis t'écoutera en arrière-plan, même écran éteint, et répondra quand tu diras « Hey Jarvis ». "
+                + "Rien n'est envoyé sur internet tant que tu n'as pas dit le mot.")
+            .setPositiveButton("Activer", (d, i) -> wakeSetup(true))
+            .setNegativeButton("Plus tard", null)
+            .setNeutralButton("Non merci", (d, i) -> prefs().edit().putBoolean("wake_no", true).apply())
+            .show();
+    }
+
+    void startWake() {
+        try {
+            startForegroundService(new Intent(this, WakeService.class));
+        } catch (Exception e) {
+            toast("Je n'arrive pas à démarrer l'écoute.");
+        }
+    }
+
+    void wakeSetup(boolean fresh) {
+        if (fresh) { setupRunning = true; setupTried = 0; }
+        if (!setupRunning) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            if ((setupTried & 1) != 0) {
+                setupRunning = false;
+                toast("Sans le micro, « Hey Jarvis » ne peut pas marcher.");
+                return;
+            }
+            setupTried |= 1;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && (setupTried & 2) == 0
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            setupTried |= 2;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4);
+            return;
+        }
+        if ((setupTried & 4) == 0 && !Settings.canDrawOverlays(this)) {
+            setupTried |= 4;
+            step("Pour que Jarvis s'affiche quand tu l'appelles, autorise « Afficher par-dessus d'autres applis », puis reviens ici.",
+                new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        PowerManager pm = getSystemService(PowerManager.class);
+        if ((setupTried & 8) == 0 && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            setupTried |= 8;
+            step("Pour qu'Android ne coupe pas Jarvis, choisis « Autoriser » (pas d'optimisation de la batterie), puis reviens ici.",
+                new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 34 && (setupTried & 16) == 0
+                && !getSystemService(NotificationManager.class).canUseFullScreenIntent()) {
+            setupTried |= 16;
+            step("Pour que Jarvis s'ouvre quand l'écran est éteint, autorise « Notifications en plein écran », puis reviens ici.",
+                new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        setupRunning = false;
+        prefs().edit().putBoolean("wake", true).putBoolean("wake_no", false).apply();
+        startWake();
+        toast("« Hey Jarvis » est activé.");
+    }
+
+    void step(String msg, final Intent settings) {
+        new AlertDialog.Builder(this).setMessage(msg)
+            .setPositiveButton("Ouvrir", (d, i) -> {
+                try { waitingSettings = true; startActivity(settings); }
+                catch (Exception e) { waitingSettings = false; wakeSetup(false); }
+            })
+            .setNegativeButton("Passer", (d, i) -> wakeSetup(false))
+            .setCancelable(false)
+            .show();
     }
 
     // ---------- fichiers : photos envoyées au site, images et code téléchargés ----------
@@ -355,4 +476,4 @@ public class MainActivity extends Activity {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-                                  }
+            }
