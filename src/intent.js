@@ -66,5 +66,15 @@ export async function handleIntent(request, env, url) {
       } finally { clearTimeout(t); }
     }
   }
+  // Gemini est plein : Workers AI (gratuit) prend le relais
+  if (env.AI) {
+    try {
+      const o = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [{ role: "system", content: PROMPT }, { role: "user", content: text }],
+        max_tokens: 250, temperature: 0
+      });
+      return out(cleanIntent(o && (o.response || (o.result && o.result.response))));
+    } catch (e) { /* tant pis */ }
+  }
   return out({ action: "none", error: "busy" });
-              }
+}
