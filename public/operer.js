@@ -16,7 +16,7 @@
   function confirmOn() { return ls("jarvis_confirm", "1") !== "0"; }
 
   var NO_APP = "Cette commande marche dans l'appli Android Jarvis. Installe le dernier APK, mon gars.";
-  var YES = /^(oui|ouais|ouaip|yes|ok|okay|d accord|dac|vas y|go|envoie|envoyer|envoi|confirme|c est bon|appelle|fais le|fait le)\b/;
+  var YES = /^(oui|ouais|ouaip|yes|ok|okay|d accord|dac|vas y|go|envoie|envoyer|envoi|confirme|c est bon|fais le|fait le)\b/;
   var NON = /^(non|nan|annule|annuler|stop|laisse tomber|laisse|pas maintenant|surtout pas)\b/;
   var OPEN = /^(?:(?:jarvis|dis)[ ,]+)?(?:(?:peux tu|pourrais tu|tu peux)\s+)?(?:ouvre|ouvrir|lance|lancer|demarre|demarrer)(?: moi)?\s+((?:(?:l|la|le|les|mon|ma|mes|d|de|du|des|application|appli|app)\s+)*)(.+)$/;
   var SETUP = /\b(configure|configurer|active|activer|autorise|autoriser|prepare|preparer)\b.*\b(commandes?|whatsapp|accessibilite|operations?)\b/;
@@ -40,6 +40,22 @@
       return await r.json();
     } catch (e) { return null; }
     finally { clearTimeout(timer); }
+  }
+
+  // ---------- Comprendre l'ordre sans internet : les phrases habituelles (marche même si l'IA est pleine) ----------
+  var WA_RE = /(?:^|[\s,])(?:écris|ecris|écrire|ecrire|envoie|envoi|envoyer|dis|ecrit|écrit)(?:[- ]moi)?(?: un (?:message|sms|texto))?(?: (?:sur )?(?:whatsapp|watsap|whats app))?\s+(?:à|a)\s+(.+?)(?:\s+sur\s+(?:whatsapp|watsap|whats app))?(?:\s+(?:que|qu['’]|:)\s*(.+))?$/i;
+  var CALL_RE = /^(?:(?:jarvis|dis)[ ,]+)?(?:(?:peux tu|pourrais tu|tu peux)\s+)?(?:appelle|appeler|telephone a|téléphone à|telephone|passe un appel à|passe un appel a)(?:[- ]moi)?\s+(.+)$/i;
+  function localIntent(raw) {
+    var s = String(raw || "").trim().replace(/[.!?]+$/, "");
+    var m = WA_RE.exec(s);
+    if (m && (/(whatsapp|watsap|whats app|message|sms|texto|ecris|ecrire|envoie|envoyer)/.test(norm(s)) || m[2])) {
+      var tx = (m[2] || "").trim();
+      if (tx) tx = tx.charAt(0).toUpperCase() + tx.slice(1) + (/[.!?]$/.test(tx) ? "" : ".");
+      return { action: "whatsapp", contact: m[1].trim(), text: tx };
+    }
+    var c = CALL_RE.exec(s);
+    if (c) return { action: "call", contact: c[1].replace(/\s+(sur whatsapp|svp|s il te plait)$/i, "").trim() };
+    return null;
   }
 
   // ---------- Contacts ----------
@@ -124,7 +140,7 @@
     var p = P; P = null;
     if (Date.now() - p.t > 90000) return undefined;
     if (p.kind === "confirm") {
-      if (YES.test(t)) return p.run();
+      if (t.split(" ").length <= 4 && YES.test(t)) return p.run();     // « oui », « vas-y », « envoie » : pas une nouvelle phrase
       if (NON.test(t)) return done("D'accord, j'annule.");
       return undefined;                                                    // autre chose : c'est une nouvelle demande
     }
@@ -153,8 +169,11 @@
     var m = OPEN.exec(t);
     if (m && m[2].split(" ").length <= 4) return openApp(m[2]);
     if (!OPS.test(t) || t.split(" ").length > 70) return null;
-    var it = await intent(raw);
-    if (!it) return null;
+    var it = localIntent(raw) || await intent(raw);
+    if (!it || it.action === "none") {
+      if (/\b(whatsapp|watsap|ecris|ecrire|envoie|envoyer|appelle|appeler)\b/.test(t) && !it) return done("Je n'ai pas réussi à comprendre l'ordre. Dis-le autrement, par exemple : écris à Maman sur WhatsApp que j'arrive.");
+      return null;
+    }
     if (it.action === "open_app" && it.app) return openApp(it.app);
     if (it.action === "whatsapp") return wa(it.contact, it.text);
     if (it.action === "call") return call(it.contact);
