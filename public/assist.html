@@ -222,10 +222,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       var b = await r.blob(); audio.src = URL.createObjectURL(b); audio.onended = endTalk; audio.onerror = endTalk;
       await audio.play(); return;
     } catch (e) {}
-    try {                                                   // voix de secours : celle du téléphone
-      if (window.JarvisApp && JarvisApp.say) { JarvisApp.say(t); talkT = setTimeout(endTalk, Math.min(30000, 900 + t.length * 65)); return; }
-      var u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; u.onend = endTalk; u.onerror = endTalk; speechSynthesis.speak(u); return;
-    } catch (e) {}
+    // pas de voix disponible : on ne prend JAMAIS la voix robotique du téléphone, Jarvis reste silencieux et le texte reste à l'écran
     talkT = setTimeout(endTalk, Math.min(12000, 800 + t.length * 55));
   }
 
