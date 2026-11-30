@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_desc">"Permet à Jarvis d'appuyer sur « Envoyer » dans WhatsApp quand tu lui dictes un message. Il ne regarde rien d'autre."</string>
+</resources>
