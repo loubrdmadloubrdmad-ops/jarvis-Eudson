@@ -139,6 +139,25 @@ function otherBrains(env) {
       }
     });
   }
+  // Cloudflare Workers AI : gratuit, sans clé, sans carte. C'est le filet de sécurité quand Gemini est plein (erreur 429).
+  if (env.AI) {
+    list.push({
+      name: "workers-ai",
+      async call(system, msgs, max, temp) {
+        for (const model of ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"]) {
+          try {
+            const o = await env.AI.run(model, {
+              messages: [{ role: "system", content: system }].concat(msgs),
+              max_tokens: Math.min(max, 1500), temperature: temp
+            });
+            const t = String((o && (o.response || (o.result && o.result.response))) || "").trim();
+            if (t) return t;
+          } catch (e) { /* modèle suivant */ }
+        }
+        return null;
+      }
+    });
+  }
   return list;
 }
 
