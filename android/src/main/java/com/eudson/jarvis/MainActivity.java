@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
 
         web.addJavascriptInterface(new Bridge(), "JarvisApp");
+        web.addJavascriptInterface(new Ops(this), "JarvisOps");     // les « mains » de Jarvis : applis, contacts, WhatsApp, appels
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             Set<String> origins = new HashSet<>();
@@ -476,4 +477,4 @@ public class MainActivity extends Activity {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-            }
+                    }
