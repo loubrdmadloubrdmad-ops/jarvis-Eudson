@@ -9,7 +9,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;background:#05060c;color:#eef1f6;
   font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-/* Ouvert par « Hey Jarvis » (?native=1) : le fond laisse voir le fond d'écran du téléphone */
+/* Ouvert par le mot de réveil (?native=1) : le fond laisse voir le fond d'écran du téléphone */
 html.native,html.native body{background:rgba(4,5,12,.74)}
 button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit;padding:0}
 
@@ -116,7 +116,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     if (s !== "idle") { var h = $("hello"); h.textContent = HELLO[s] || ""; }
   }
   function say(t) { $("hello").textContent = t; }
-  function touch() { clearTimeout(idleT); if (NATIVE) idleT = setTimeout(close, 30000); }   // lancé par « Hey Jarvis » : il se ferme tout seul
+  function touch() { clearTimeout(idleT); if (NATIVE) idleT = setTimeout(close, 30000); }   // lancé par le mot de réveil : il se ferme tout seul
 
   // ---------- Suggestions ----------
   var ICON = {
@@ -188,7 +188,9 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       }
     } catch (e) { reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion."; }
     hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10);
-    show(reply, links); speak(reply); touch();
+    show(reply, links); touch();
+    if (/^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply)) { setState("idle"); say("Une autre question ?"); chips(); }   // un message d'erreur ne se lit pas à voix haute
+    else speak(reply);
   }
   function plain(t) { var s = String(t).replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim(); return s || "Voilà, le code est dans l'application."; }
   function show(reply, links) {
