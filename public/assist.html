@@ -105,7 +105,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   var NATIVE = Q.get("native") === "1";
   if (NATIVE) document.documentElement.classList.add("native");
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0, wantAgain = false;
+  var sending = false, hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0, wantAgain = false;
   function ls(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
 
   // ---------- États ----------
@@ -144,8 +144,8 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   function listen() {
     stopTalk(); touch();
     if (!SR) { say("Écris-moi avec le clavier"); showKb(true); return; }
-    try { if (rec) rec.abort(); } catch (e) {}
-    var text = "", got = false;
+    try { if (rec) { rec.onend = null; rec.onresult = null; rec.onerror = null; rec.abort(); } } catch (e) {}
+    var text = "", got = false, sent = false;
     rec = new SR(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false;
     rec.onstart = function () { setState("listen"); $("txt").textContent = ""; $("card").classList.remove("on"); };
     rec.onresult = function (ev) {
@@ -162,7 +162,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       if (c === "not-allowed" || c === "service-not-allowed") { setState("err"); say("Autorise le micro dans les réglages"); }
     };
     rec.onend = function () {
-      if (got && text) send(text);
+      if (got && text) { if (!sent) { sent = true; send(text); } }       // une seule fois : sinon boucle infinie
       else if (state === "listen") { setState("idle"); say("Touche l'orbe pour parler"); $("txt").textContent = ""; }
     };
     try { rec.start(); } catch (e) { setState("idle"); }
@@ -171,7 +171,8 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   // ---------- Envoi à Jarvis ----------
   async function send(text) {
     text = String(text || "").trim(); if (!text) return;
-    try { if (rec) rec.abort(); } catch (e) {}
+    if (sending) return; sending = true;                                  // un seul envoi à la fois
+    try { if (rec) { rec.onend = null; rec.onresult = null; rec.onerror = null; rec.abort(); } } catch (e) {}
     stopTalk(); touch(); showKb(false);
     setState("think"); $("txt").textContent = text; $("card").classList.remove("on");
     var reply, links = [];
@@ -188,7 +189,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       }
     } catch (e) { reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion."; }
     hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10);
-    show(reply, links); touch();
+    show(reply, links); touch(); sending = false;
     if (/^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply)) { setState("idle"); say("Une autre question ?"); chips(); }   // un message d'erreur ne se lit pas à voix haute
     else speak(reply);
   }
@@ -235,7 +236,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
 
   // ---------- Fermer ----------
   function close() {
-    stopTalk(); try { if (rec) rec.abort(); } catch (e) {}
+    stopTalk(); try { if (rec) { rec.onend = null; rec.abort(); } } catch (e) {}
     if (window.JarvisApp && JarvisApp.closeAssist) { JarvisApp.closeAssist(); return; }
     if (history.length > 1 && document.referrer) history.back(); else location.href = "/";
   }
@@ -243,7 +244,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   var y0 = null;
   document.addEventListener("touchstart", function (e) { y0 = e.touches[0].clientY; }, { passive: true });
   document.addEventListener("touchend", function (e) { if (y0 !== null && e.changedTouches[0].clientY - y0 > 140) close(); y0 = null; }, { passive: true });
-  document.addEventListener("visibilitychange", function () { if (document.hidden) { stopTalk(); try { if (rec) rec.abort(); } catch (e) {} } });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { stopTalk(); try { if (rec) { rec.onend = null; rec.abort(); } } catch (e) {} } });
 
   // ---------- Onde lumineuse (en bas) ----------
   var cv = $("wave"), cx = cv.getContext("2d"), dpr = Math.min(window.devicePixelRatio || 1, 2), W = 240, H = 64, ph = 0, last = 0;
