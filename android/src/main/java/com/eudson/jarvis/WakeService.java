@@ -20,14 +20,16 @@ import android.os.PowerManager;
 
 import java.util.Locale;
 
-/** Écoute « Hey Jarvis » en arrière-plan (même écran éteint) et ouvre l'interface de Jarvis par-dessus l'écran verrouillé. */
+/** Écoute le mot de réveil en arrière-plan (même écran éteint) et ouvre l'interface de Jarvis par-dessus l'écran verrouillé. */
 public class WakeService extends Service {
 
     static final String CH_LISTEN = "jarvis_ecoute";
     static final String CH_CALL = "jarvis_appel";
     static final String ACT_STOP = "com.eudson.jarvis.WAKE_STOP";
     static final String ACT_RESUME = "com.eudson.jarvis.WAKE_RESUME";
-    static final float THRESHOLD = 0.35f;      // plus bas = plus sensible (0.55 était trop strict pour une vraie voix)
+    static final String ACT_PAUSE = "com.eudson.jarvis.WAKE_PAUSE";
+    static final float THRESHOLD = 0.50f;      // plus haut = moins de faux départs (0.35 se déclenchait tout seul)
+    static final float SURE = 0.85f;           // un score aussi haut suffit tout de suite
 
     static volatile boolean running = false;
 
@@ -40,10 +42,18 @@ public class WakeService extends Service {
     private long lastTrigger = 0;
     private long lastNotif = 0;
     private float shownScore = 0f;
+    private int hits = 0;                       // nombre de morceaux d'affilée au-dessus du seuil
+    private final Runnable unpause = () -> paused = false;   // réécoute automatique si personne ne nous rend la main
 
     static void resume(Context c) {
         if (!running) return;
         try { c.startService(new Intent(c, WakeService.class).setAction(ACT_RESUME)); } catch (Exception e) { }
+    }
+
+    /** Le micro de l'appli (bouton micro) en a besoin : on lui laisse la place. */
+    static void pause(Context c) {
+        if (!running) return;
+        try { c.startService(new Intent(c, WakeService.class).setAction(ACT_PAUSE)); } catch (Exception e) { }
     }
 
     @Override
@@ -60,8 +70,16 @@ public class WakeService extends Service {
             return START_NOT_STICKY;
         }
         if (ACT_RESUME.equals(a)) {
+            main.removeCallbacks(unpause);
             if (eng != null) eng.reset();
+            hits = 0;
             paused = false;
+            return START_STICKY;
+        }
+        if (ACT_PAUSE.equals(a)) {
+            paused = true;                              // la boucle rend le micro tout de suite
+            main.removeCallbacks(unpause);
+            main.postDelayed(unpause, 45000);           // sécurité
             return START_STICKY;
         }
         try {
@@ -91,7 +109,7 @@ public class WakeService extends Service {
     private void startFg() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Jarvis écoute", NotificationManager.IMPORTANCE_LOW));
-        startForeground(1, listenNotif("Dis « Hey Jarvis »"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        startForeground(1, listenNotif("Dis le mot de réveil"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         running = true;
     }
 
@@ -104,7 +122,7 @@ public class WakeService extends Service {
         shownScore = score;
         try {
             getSystemService(NotificationManager.class).notify(1,
-                listenNotif(String.format(Locale.US, "Dis « Hey Jarvis » · score %.2f / %.2f", score, THRESHOLD)));
+                listenNotif(String.format(Locale.US, "Mot de réveil · score %.2f / %.2f", score, THRESHOLD)));
         } catch (Exception e) { }
     }
 
@@ -125,8 +143,8 @@ public class WakeService extends Service {
         double sum = 0;
         for (short v : b) sum += (double) v * v;
         double rms = Math.sqrt(sum / b.length);
-        if (rms < 150 || rms > 2500) return;        // silence : on ne gonfle pas le bruit ; déjà fort : rien à faire
-        double g = Math.min(6.0, 2500.0 / rms);
+        if (rms < 350 || rms > 2500) return;        // bruit de fond ou silence : on ne gonfle pas ; déjà fort : rien à faire
+        double g = Math.min(2.5, 2500.0 / rms);
         for (int i = 0; i < b.length; i++) {
             int v = (int) (b[i] * g);
             b[i] = (short) Math.max(-32768, Math.min(32767, v));
@@ -158,8 +176,11 @@ public class WakeService extends Service {
                 float score = eng.feed(buf);
                 showScore(score);
                 long now = System.currentTimeMillis();
-                if (score >= THRESHOLD && now > ignoreUntil && now - lastTrigger > 4000) {
+                hits = score >= THRESHOLD ? hits + 1 : 0;
+                // il faut 2 morceaux d'affilée au-dessus du seuil (ou un score très sûr) : un bruit isolé ne déclenche plus rien
+                if ((hits >= 2 || score >= SURE) && now > ignoreUntil && now - lastTrigger > 6000) {
                     lastTrigger = now;
+                    hits = 0;
                     trigger();
                 }
             } catch (InterruptedException e) {
@@ -195,11 +216,13 @@ public class WakeService extends Service {
         }
     }
 
-    /** « Hey Jarvis » entendu : on libère le micro, on allume l'écran et on ouvre l'interface par-dessus l'écran verrouillé. */
+    /** Mot de réveil entendu : on libère le micro, on allume l'écran et on ouvre l'interface par-dessus l'écran verrouillé. */
     private void trigger() {
         paused = true;
         if (eng != null) eng.reset();
-        main.postDelayed(() -> paused = false, 90000);   // sécurité : on réécoute au bout d'1 min 30 quoi qu'il arrive
+        hits = 0;
+        main.removeCallbacks(unpause);
+        main.postDelayed(unpause, 90000);   // sécurité : on réécoute au bout d'1 min 30 quoi qu'il arrive
         main.post(() -> {
             try {
                 PowerManager pm = getSystemService(PowerManager.class);
