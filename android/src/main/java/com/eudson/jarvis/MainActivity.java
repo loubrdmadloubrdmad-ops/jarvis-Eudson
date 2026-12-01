@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         if (!isAssist()) web.postDelayed(this::wakeBoot, 1500);
     }
 
-    /** Page à ouvrir au démarrage (l'interface « Hey Jarvis » la remplace). */
+    /** Page à ouvrir au démarrage (l'interface du mot de réveil la remplace). */
     protected String startUrl() { return SITE; }
 
     protected boolean isAssist() { return false; }
@@ -262,6 +262,7 @@ public class MainActivity extends Activity {
     }
 
     void js(String ev, String text) {
+        if ("end".equals(ev) && !isAssist()) WakeService.resume(this);   // fin de dictée : l'écoute du mot de réveil reprend
         final String code = "window.__jv&&window.__jv('" + ev + "'," + org.json.JSONObject.quote(text) + ")";
         runOnUiThread(() -> web.evaluateJavascript(code, null));
     }
@@ -293,6 +294,7 @@ public class MainActivity extends Activity {
             js("end", "");
             return;
         }
+        WakeService.pause(this);          // l'écoute du mot de réveil rend le micro, sinon le micro de l'appli ne t'entend pas
         if (sr != null) sr.destroy();
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
@@ -336,7 +338,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- « Hey Jarvis » : écoute en arrière-plan ----------
+    // ---------- Mot de réveil : écoute en arrière-plan ----------
     boolean setupRunning = false, waitingSettings = false;
     int setupTried = 0;
 
@@ -355,8 +357,8 @@ public class MainActivity extends Activity {
         }
         if (prefs().getBoolean("wake_no", false)) return;
         new AlertDialog.Builder(this)
-            .setTitle("Activer « Hey Jarvis » ?")
-            .setMessage("Jarvis t'écoutera en arrière-plan, même écran éteint, et répondra quand tu diras « Hey Jarvis ». "
+            .setTitle("Activer le mot de réveil ?")
+            .setMessage("Jarvis t'écoutera en arrière-plan, même écran éteint, et répondra quand tu diras le mot de réveil. "
                 + "Rien n'est envoyé sur internet tant que tu n'as pas dit le mot.")
             .setPositiveButton("Activer", (d, i) -> wakeSetup(true))
             .setNegativeButton("Plus tard", null)
@@ -378,7 +380,7 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if ((setupTried & 1) != 0) {
                 setupRunning = false;
-                toast("Sans le micro, « Hey Jarvis » ne peut pas marcher.");
+                toast("Sans le micro, le mot de réveil ne peut pas marcher.");
                 return;
             }
             setupTried |= 1;
@@ -414,7 +416,7 @@ public class MainActivity extends Activity {
         setupRunning = false;
         prefs().edit().putBoolean("wake", true).putBoolean("wake_no", false).apply();
         startWake();
-        toast("« Hey Jarvis » est activé.");
+        toast("Le mot de réveil est activé.");
     }
 
     void step(String msg, final Intent settings) {
@@ -477,4 +479,4 @@ public class MainActivity extends Activity {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-                    }
+                                       }
