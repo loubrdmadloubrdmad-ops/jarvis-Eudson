@@ -36,7 +36,7 @@ export async function speakGemini(env, text) {
         method: "POST",
         headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: "Dis avec chaleur, d'une voix naturelle et détendue, comme un ami : " + text }] }],
+          contents: [{ parts: [{ text: text }] }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }, languageCode: "fr-FR" }
@@ -96,4 +96,4 @@ export async function handleSpeak(request, env, url) {
     why += (why ? " | " : "") + "Gemini sans réponse";
   }
   return json(502, { reply: why || "Voix non configurée." });
-                                         }
+                                                                 }
