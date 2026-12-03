@@ -57,7 +57,9 @@
   };
 })();
 
-// Branche les commandes vocales (ouvrir des applis, écrire sur WhatsApp, appeler) : le code est dans operer.js
+// Branche les commandes vocales (operer.js) et l'écran Paramètres (reglages.js)
 (function () {
-  try { var s = document.createElement("script"); s.src = "operer.js"; document.head.appendChild(s); } catch (e) {}
+  ["operer.js", "reglages.js"].forEach(function (f) {
+    try { var s = document.createElement("script"); s.src = f; document.head.appendChild(s); } catch (e) {}
+  });
 })();
