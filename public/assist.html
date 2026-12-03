@@ -189,15 +189,20 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       }
     } catch (e) { reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion."; }
     hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10);
+    var isErr = /^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply);   // un message d'erreur ne se lit pas à voix haute
+    var talk = null;
+    if (!isErr && ls("jarvis_voice", "on") !== "off") talk = prepare(reply);                      // la voix se fabrique pendant que Jarvis « réfléchit »
+    if (talk) await Promise.race([talk.ready, new Promise(function (ok) { setTimeout(ok, 2200); })]);
     show(reply, links); touch(); sending = false;
-    if (/^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply)) { setState("idle"); say("Une autre question ?"); chips(); }   // un message d'erreur ne se lit pas à voix haute
+    if (isErr) { setState("idle"); say("Une autre question ?"); chips(); }
+    else if (talk) { setState("talk"); talk.play(); }
     else speak(reply);
   }
   function plain(t) { var s = String(t).replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim(); return s || "Voilà, le code est dans l'application."; }
   function show(reply, links) {
     var c = $("card"), a = $("ans"), l = $("links"); a.textContent = ""; l.textContent = "";
     plain(reply).split(" ").forEach(function (w, i) {
-      var s = document.createElement("span"); s.textContent = w; if (i < 70) s.style.animationDelay = (i * 0.03) + "s"; else s.style.animationDuration = ".01s"; a.appendChild(s);
+      var s = document.createElement("span"); s.textContent = w; if (i < 40) s.style.animationDelay = (i * 0.012) + "s"; else s.style.animationDuration = ".01s"; a.appendChild(s);
     });
     links.slice(0, 4).forEach(function (k) {
       var u = typeof k === "string" ? k : (k && (k.url || k.link)); if (!/^https?:\/\//.test(u || "")) return;
@@ -209,24 +214,57 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
 
   // ---------- Voix ----------
   var talkT = 0;
-  function stopTalk() { try { audio.pause(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} clearTimeout(talkT); if (state === "talk") setState("idle"); }
+  function stopTalk() { talkId++; try { audio.pause(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} clearTimeout(talkT); if (state === "talk") setState("idle"); }
   function endTalk() {
     if (state === "talk" || state === "think") { setState("idle"); say("Une autre question ?"); chips(); }
     touch();
     if (wantAgain) { wantAgain = false; setTimeout(listen, 350); }      // Jarvis vient de poser une question (oui / non, à qui…) : il t'écoute tout de suite
   }
-  async function speak(reply) {
-    var t = plain(reply);
+  // Voix rapide : la réponse est coupée en phrases, toutes préparées en même temps, lues l'une après l'autre
+  function parts(t) {
+    t = String(t).replace(/\s+/g, " ").trim();
+    if (t.length > 520) { var c = t.slice(0, 520), k = Math.max(c.lastIndexOf(". "), c.lastIndexOf("! "), c.lastIndexOf("? ")); t = k > 60 ? c.slice(0, k + 1) : c; }
+    var ss = t.match(/[^.!?…]+(?:[.!?…]+|$)\s*/g) || [t], out = [], cur = "", lim = 140;
+    ss.forEach(function (s) { s = s.trim(); if (!s) return; if (cur && (cur + " " + s).length > lim) { out.push(cur); cur = s; lim = 260; } else cur = cur ? cur + " " + s : s; });
+    if (cur) out.push(cur);
+    return out.slice(0, 4);
+  }
+  var talkId = 0;
+  function prepare(reply) {
+    var my = ++talkId, ps = parts(plain(reply));
+    var got = ps.map(function (p) {
+      var pr = fetch("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: p }) })
+        .then(function (r) { if (!r.ok) throw 0; return r.blob(); });
+      pr.catch(function () {}); return pr;
+    });
+    var ready = got[0].then(function () { return true; }, function () { return false; });
+    var started = false;
+    function play() {
+      if (started) return; started = true;
+      (async function () {
+        var any = false;
+        for (var i = 0; i < got.length; i++) {
+          if (my !== talkId) return;
+          var b; try { b = await got[i]; } catch (e) { continue; }
+          if (my !== talkId) return;
+          any = true;
+          await new Promise(function (ok) {
+            var end = function () { audio.onended = null; audio.onerror = null; ok(); };
+            audio.onended = end; audio.onerror = end;
+            audio.src = URL.createObjectURL(b);
+            var p = audio.play(); if (p && p.catch) p.catch(end);
+          });
+        }
+        if (my !== talkId) return;
+        if (!any) talkT = setTimeout(endTalk, Math.min(12000, 800 + plain(reply).length * 55));   // pas de voix : Jarvis reste silencieux, le texte reste à l'écran
+        else endTalk();
+      })();
+    }
+    return { ready: ready, play: play };
+  }
+  function speak(reply) {
     if (ls("jarvis_voice", "on") === "off") { endTalk(); return; }
-    setState("talk");
-    try {
-      var r = await fetch("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
-      if (!r.ok) throw 0;
-      var b = await r.blob(); audio.src = URL.createObjectURL(b); audio.onended = endTalk; audio.onerror = endTalk;
-      await audio.play(); return;
-    } catch (e) {}
-    // pas de voix disponible : on ne prend JAMAIS la voix robotique du téléphone, Jarvis reste silencieux et le texte reste à l'écran
-    talkT = setTimeout(endTalk, Math.min(12000, 800 + t.length * 55));
+    setState("talk"); prepare(reply).play();
   }
 
   // ---------- Clavier ----------
