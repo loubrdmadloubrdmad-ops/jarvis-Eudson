@@ -1,6 +1,7 @@
 // Jarvis : micro en direct + bouton Envoyer qui devient Arrêt pendant que tu parles.
 (function () {
-  var AUTO_SEND = true;   // true : quand tu t'arrêtes de parler, le message part tout seul. false : le texte reste dans la zone pour que tu l'envoies.
+  // Quand tu t'arrêtes de parler, le message part tout seul. Ça se règle dans Paramètres (« Envoyer quand je m'arrête de parler »).
+  function autoSend() { try { return localStorage.getItem("jarvis_autosend") !== "0"; } catch (e) { return true; } }
   var inp = document.getElementById("inp"), mic = document.getElementById("mic"),
       send = document.getElementById("send"), bar = document.getElementById("bar");
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -119,7 +120,7 @@
     if (manual && !finalTxt) text = (inp.value || base).trim();   // arrêt manuel : on garde ce qui était déjà affiché
     clearOverlay(); ui(false);
     inp.value = text;
-    var go = sendAfter || (AUTO_SEND && !manual && gotFinal && text);
+    var go = sendAfter || (autoSend() && !manual && gotFinal && text);
     if (go && text) { inp.value = ""; window.ask(text); }
     else if (text) { try { inp.focus(); } catch (e) {} }
   }
