@@ -395,10 +395,14 @@ async function ask(text){
   } catch (e) {
     reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion.";
   }
+  // La voix se prépare pendant que les points tournent : le texte et la voix démarrent ensemble
+  const isErr = /^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply);
+  const talk = (!isErr && window.speakPrepare) ? window.speakPrepare(spoken(reply)) : null;
+  if (talk) await Promise.race([talk.ready, new Promise((ok) => setTimeout(ok, 2200))]);
   wait.remove();
   add(reply, "j");
-  speak(spoken(reply));
-  if (!/^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply)) record(shown || "", photos.length > 0, reply);
+  if (talk) talk.play(); else if (!isErr) speak(spoken(reply));
+  if (!isErr) record(shown || "", photos.length > 0, reply);
   history.push({ role: "user", content: text }, { role: "assistant", content: reply });
   history = history.slice(-10);
   busy = false;
