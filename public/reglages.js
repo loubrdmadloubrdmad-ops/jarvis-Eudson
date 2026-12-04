@@ -131,6 +131,12 @@
     main: function () {
       title.textContent = "Paramètres";
       var mem = list("jarvis_memory").length;
+      var cs = window.jarvisCompte ? window.jarvisCompte.state() : null;
+      if (cs && cs.ready) {
+        group([row({ icon: "user", label: cs.logged ? ((cs.profile && cs.profile.prenom) || "Mon compte") : "Se connecter", sub: cs.logged ? (cs.profile && cs.profile.email) || "" : "Pour retrouver tes données si tu perds l'appli", run: function () {
+          if (cs.logged) go("compte"); else fermerEt(function () { window.jarvisCompte.open(); });
+        } })]);
+      }
       group([
         row({ icon: "user", label: "Mémoire de Jarvis", value: mem ? String(mem) : "", run: function () { go("mem"); } }),
         row({ icon: "db", label: "Contrôle des données", run: function () { go("data"); } })
@@ -174,6 +180,22 @@
       body.appendChild(el("div", "rgf", "Généré par IA, à titre indicatif seulement. Utiliser légalement."));
     },
 
+    compte: function () {
+      title.textContent = "Compte";
+      var cs = window.jarvisCompte ? window.jarvisCompte.state() : { profile: {} }, p = cs.profile || {};
+      group([
+        row({ icon: "user", label: ((p.prenom || "") + " " + (p.nom || "")).trim() || "Mon compte", sub: p.email || "", go: false }),
+        row({ icon: "refresh", label: "Sauvegarder maintenant", go: false, run: function () {
+          say("Sauvegarde…");
+          window.jarvisCompte.saveNow().then(function (ok) { say(ok ? "Sauvegardé dans ton compte." : "Pas réussi. Vérifie ta connexion."); });
+        } })
+      ]);
+      group([row({ icon: "lock", label: "Se déconnecter", red: true, go: false, run: function () {
+        if (confirm("Te déconnecter ? Tes données restent dans ton compte et sur ce téléphone.")) { window.jarvisCompte.logout(); stack = ["main"]; draw(); }
+      } })]);
+      note("Jarvis sauvegarde tes discussions, ta mémoire, tes liens et tes réglages dans ton compte. Si tu perds l'appli, connecte-toi avec le même compte Google et tout revient.");
+    },
+
     mem: function () {
       title.textContent = "Mémoire de Jarvis";
       var m = list("jarvis_memory");
@@ -209,7 +231,7 @@
       ];
       if (get("jarvis_pin", "")) rows.push(row({ icon: "lock", label: "Code secret GitHub", value: "Oublier", go: false, run: function () { del("jarvis_pin"); draw(); } }));
       group(rows);
-      note("Touche une ligne pour l'effacer. Tout est enregistré sur ce téléphone seulement : rien n'est envoyé à d'autres personnes.");
+      note("Touche une ligne pour l'effacer de ce téléphone. Si tu as un compte, la sauvegarde de ton compte garde tout : tu peux le retrouver en te reconnectant.");
     },
 
     font: function () {
@@ -251,6 +273,8 @@
 
   // ---------- Branchement : la roue d'engrenage du menu ouvre cet écran ----------
   applyFont();
+  document.addEventListener("jarvis-fs", applyFont);
+  window.addEventListener("jarvis-compte", function () { if (root.classList.contains("on")) draw(); });
   var dset = document.getElementById("dset");
   if (dset) dset.addEventListener("click", function (e) { e.stopImmediatePropagation(); var d = document.getElementById("drawer"); try { closeDrawer(); } catch (x) {} open(); }, true);
   (function lier(n) {
