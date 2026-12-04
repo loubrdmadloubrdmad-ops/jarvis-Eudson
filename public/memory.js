@@ -57,9 +57,9 @@
   };
 })();
 
-// Branche les commandes vocales (operer.js) et l'écran Paramètres (reglages.js)
+// Branche les commandes vocales (operer.js), l'écran Paramètres (reglages.js) et le compte (compte.js)
 (function () {
-  ["operer.js", "reglages.js"].forEach(function (f) {
+  ["operer.js", "reglages.js", "compte.js"].forEach(function (f) {
     try { var s = document.createElement("script"); s.src = f; document.head.appendChild(s); } catch (e) {}
   });
 })();
