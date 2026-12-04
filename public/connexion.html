@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1e1e">
+<title>Connexion Jarvis</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#1e1e1e;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:360px;margin:0 auto;padding:12vh 22px 40px;text-align:center}
+h1{margin:0 0 10px;font-size:30px;font-weight:800;letter-spacing:-.3px}
+p{margin:0 0 22px;color:#b9b9b9;font-size:15px;line-height:1.45}
+#g{display:flex;justify-content:center;min-height:44px}
+#msg{margin-top:18px;min-height:20px;font-size:14px;color:#ff8a8a}
+#code{display:none;margin:26px 0 8px;font-size:46px;font-weight:800;letter-spacing:8px;color:#17d39a}
+#ok{display:none}
+a.b{display:block;margin-top:22px;height:50px;line-height:50px;border-radius:5px;background:#17a073;color:#fff;text-decoration:none;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="t">Connexion à Jarvis</h1>
+  <p id="s">Connecte-toi avec Google pour retrouver ton compte.</p>
+  <div id="g"></div>
+  <div id="code"></div>
+  <div id="ok"><p>Retourne dans l'appli Jarvis et tape ce code. Il marche 5 minutes.</p><a class="b" href="/">Ouvrir Jarvis ici</a></div>
+  <div id="msg"></div>
+</main>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  function api(path, body) {
+    return fetch("/api/account/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.__s = r.status; return j; }); })
+      .catch(function () { return { __s: 0, reply: "Pas de connexion." }; });
+  }
+  fetch("/api/account/config", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (c) {
+    if (!c || !c.ready) { $("msg").textContent = "Le compte n'est pas encore activé sur ce Jarvis."; return; }
+    var s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onerror = function () { $("msg").textContent = "Impossible de joindre Google. Vérifie ta connexion."; };
+    s.onload = function () {
+      google.accounts.id.initialize({
+        client_id: c.client, ux_mode: "popup",
+        callback: function (r) {
+          $("msg").textContent = "Connexion…";
+          api("login", { credential: r.credential, pair: true }).then(function (j) {
+            if (!j.token) { $("msg").textContent = j.reply || "La connexion a échoué."; return; }
+            try { localStorage.setItem("jarvis_token", j.token); localStorage.setItem("jarvis_account", JSON.stringify(j.profile || {})); } catch (e) {}
+            $("msg").textContent = ""; $("g").style.display = "none";
+            $("t").textContent = "C'est bon" + (j.profile && j.profile.prenom ? ", " + j.profile.prenom : "") + " !";
+            $("s").textContent = "Ton code pour l'appli :";
+            $("code").textContent = j.code; $("code").style.display = "block"; $("ok").style.display = "block";
+          });
+        }
+      });
+      google.accounts.id.renderButton($("g"), { theme: "filled_blue", size: "large", text: "continue_with", shape: "rectangular", width: 280, locale: "fr" });
+    };
+    document.head.appendChild(s);
+  }).catch(function () { $("msg").textContent = "Pas de connexion."; });
+})();
+</script>
+</body>
+</html>
