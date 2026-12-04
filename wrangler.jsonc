@@ -1,6 +1,6 @@
 {
   "name": "jarvis-eudson",
-  "main": "src/worker.js",
+  "main": "src/entry.js",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./public",
