@@ -57,6 +57,24 @@
   };
 })();
 
+// Commandes venues de l'écran « Jarvis… » (?go=settings, lib, devices, new, history)
+(function () {
+  var go = ""; try { go = new URLSearchParams(location.search).get("go") || ""; } catch (e) {}
+  if (!go) return;
+  try { window.history.replaceState(null, "", location.pathname); } catch (e) {}
+  var n = 0, t = setInterval(function () {
+    n++;
+    try {
+      if (go === "settings" && window.jarvisSettings) { clearInterval(t); setTimeout(function () { window.jarvisSettings.open(); }, 300); }
+      else if (go === "lib" && window.jarvisLinks) { clearInterval(t); window.jarvisLinks.open(); }
+      else if (go === "devices" && window.jarvisSettings) { clearInterval(t); window.jarvisSettings.devices(); }
+      else if (go === "new") { clearInterval(t); if (typeof newChat === "function") newChat(); }
+      else if (go === "history") { clearInterval(t); var b = document.getElementById("menu") || document.querySelector("[aria-label*='enu']"); if (b) b.click(); }
+    } catch (e) {}
+    if (n > 40) clearInterval(t);
+  }, 250);
+})();
+
 // Branche les commandes vocales (operer.js), l'écran Paramètres (reglages.js) et le compte (compte.js)
 (function () {
   ["operer.js", "reglages.js", "compte.js"].forEach(function (f) {
