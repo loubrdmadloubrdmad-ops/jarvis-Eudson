@@ -120,6 +120,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
 <form id="f" autocomplete="off"><input id="in" placeholder="Écris à Jarvis" enterkeyhint="send"><button aria-label="Envoyer">→</button></form>
 
 <script src="operer.js"></script>
+<script src="maison.js"></script>
 <script>
 (function () {
   var $ = function (i) { return document.getElementById(i); };
@@ -280,11 +281,24 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     else if (/\b(nouvelle|autre|demarre une nouvelle)\b.{0,12}\b(conversation|discussion|chat)\b/.test(n)) { go = "new"; say2 = "Nouvelle conversation."; }
     else if (/\b(ouvre|affiche|montre)\b.{0,20}\b(mes conversations|l historique|mon historique)\b/.test(n)) { go = "history"; say2 = "J'ouvre ton historique."; }
     if (go) return { reply: say2, go: "/?go=" + go };
+    // la maison (Home Assistant) : lumières, musique, TV, porte…
+    if (window.jarvisMaison && await jarvisMaison.can(text)) return maison(text);
     // créer une image
     if (IMGA.test(n) || IMGB.test(n)) return makeImage(text);
     // modifier le site (GitHub)
     if (GHV.test(n) && GHT.test(n)) return ghPlan(text);
     return null;
+  }
+
+  async function maison(text) {
+    var r = await jarvisMaison.run(text, pin());
+    if (!r.needPin) return { reply: r.reply };
+    var bar = mk("div", "rb"), inp = mk("input", "pin"); inp.type = "password"; inp.placeholder = "Code secret de Jarvis"; inp.autocomplete = "off";
+    var ok = mk("button", "", "OK");
+    ok.onclick = function () { if (!inp.value.trim()) return; put("jarvis_pin", inp.value.trim()); send(text); };
+    inp.onkeydown = function (e) { if (e.key === "Enter") ok.onclick(); };
+    bar.append(inp, ok);
+    return { reply: r.reply, rich: [bar] };
   }
 
   async function makeImage(text) {
