@@ -54,6 +54,28 @@ body.listen #top,body.talk #top{opacity:1}
   background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   font-size:17px;line-height:1.5;animation:up .5s cubic-bezier(.2,.8,.2,1) both}
 #card.on{display:block}
+#card.big{max-height:56vh}
+#card.big.on ~ #chips{display:none}
+#rich{display:none;margin-top:12px}
+#rich.on{display:block}
+#rich .gen{display:block;width:min(300px,100%);aspect-ratio:1/1;object-fit:cover;border-radius:22px;margin:0 auto;box-shadow:0 10px 34px rgba(0,0,0,.55);animation:up .5s cubic-bezier(.2,.8,.2,1) both}
+.rb{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin-top:12px}
+.rb button,.rb a{background:#e4e8ef;color:#000;border-radius:999px;padding:10px 16px;font:600 14px system-ui,sans-serif;text-decoration:none}
+.rb .no{background:transparent;color:#eef1f6;border:1px solid rgba(255,255,255,.4)}
+.rb button[disabled]{opacity:.5}
+.rb small{flex-basis:100%;text-align:center;color:#c9d0dc;font-size:13px}
+.code{background:#000;border:2px solid #000;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 10px 30px rgba(0,0,0,.55);animation:up .4s ease both}
+.code .ch{display:flex;align-items:center;justify-content:space-between;background:#000;color:#fff;padding:8px 12px;font-size:12px;letter-spacing:.04em}
+.code .ch button{background:#fff;color:#000;border-radius:999px;padding:5px 12px;font:600 12px system-ui,sans-serif}
+.code pre{margin:0;padding:10px 14px 14px;max-height:34vh;overflow:auto;background:#000;color:#fff;text-shadow:0 1px 0 #000;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+.ghd{background:#000;border:2px solid #000;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.1)}
+.ghd .gh{padding:10px 14px;font-size:14px;color:#fff;background:#111}
+.ghd .gh small{display:block;color:#aab0bb;font-size:12px;margin-top:2px}
+.ghd pre{margin:0;padding:8px 12px;max-height:26vh;overflow:auto;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre;color:#c9ced6}
+.ghd pre .a{color:#7ee787;background:rgba(46,160,67,.18);display:block}
+.ghd pre .d{color:#ff9b93;background:rgba(248,81,73,.18);display:block}
+.ghd pre .g{color:#6e7681;display:block}
+.pin{flex:1;min-width:0;height:42px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(6,8,16,.9);color:#fff;font-size:16px;padding:0 16px;outline:0}
 #ans span{display:inline-block;margin-right:.28em;opacity:0;animation:wi .35s ease forwards}
 #links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #links a{color:#bfe6ff;text-decoration:none;font-size:14px;padding:7px 12px;border-radius:999px;background:rgba(120,190,255,.16);border:1px solid rgba(150,210,255,.3)}
@@ -87,7 +109,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   <button id="x" aria-label="Fermer">✕</button>
   <div id="hello">Je t'écoute…</div>
   <div id="txt"></div>
-  <div id="card"><div id="ans"></div><div id="links"></div></div>
+  <div id="card"><div id="ans"></div><div id="rich"></div><div id="links"></div></div>
   <div id="sp"></div>
   <div id="chips"></div>
   <footer>
@@ -168,6 +190,171 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     try { rec.start(); } catch (e) { setState("idle"); }
   }
 
+
+  // ---------- Mémoire, historique, code ----------
+  function memGet() { try { return JSON.parse(localStorage.getItem("jarvis_memory") || "[]"); } catch (e) { return []; } }
+  function memSet(a) { try { localStorage.setItem("jarvis_memory", JSON.stringify(a.slice(-40))); } catch (e) {} }
+  function withMemory(h) {
+    var m = memGet(); if (!m.length) return h;
+    h = h.slice(-8); while (h.length && h[0].role !== "user") h.shift();
+    return [{ role: "user", content: "Voici ce que tu dois savoir sur moi : " + m.join(" ; ") + ". Utilise-le naturellement, sans le réciter." },
+            { role: "assistant", content: "Compris, je m'en souviendrai." }].concat(h);
+  }
+  var cid = String(Date.now());                                         // cette session « Jarvis » devient une conversation dans l'appli
+  function keep(u, r, rich) {
+    try {
+      var cs = JSON.parse(localStorage.getItem("jarvis_convs") || "[]"), c = cs.filter(function (x) { return x.id === cid; })[0];
+      if (!c) { c = { id: cid, t: Date.now(), title: u.slice(0, 48), m: [] }; cs.unshift(c); }
+      c.m.push({ r: "u", c: u, p: 0 }, { r: "j", c: rich && !/```/.test(r) && r.length < 60 ? "🖼 " + r : r }); c.t = Date.now();
+      cs.sort(function (a, b) { return b.t - a.t; });
+      localStorage.setItem("jarvis_convs", JSON.stringify(cs.slice(0, 100)));
+    } catch (e) {}
+  }
+  function codeCards(reply) {
+    var out = [], re = /```([\w+#-]*)\n?([\s\S]*?)(```|$)/g, m;
+    while ((m = re.exec(reply))) {
+      var code = m[2].replace(/\s+$/, ""); if (!code) continue;
+      var box = document.createElement("div"); box.className = "code";
+      var h = document.createElement("div"); h.className = "ch";
+      var lg = document.createElement("span"); lg.textContent = (m[1] || "code").toUpperCase();
+      var cp = document.createElement("button"); cp.textContent = "Copier";
+      (function (cp, code) { cp.onclick = function () {
+        function ok() { cp.textContent = "Copié ✓"; setTimeout(function () { cp.textContent = "Copier"; }, 1600); }
+        try { navigator.clipboard.writeText(code).then(ok, fb); } catch (e) { fb(); }
+        function fb() { var t = document.createElement("textarea"); t.value = code; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); ok(); } catch (e) {} t.remove(); }
+      }; })(cp, code);
+      h.append(lg, cp);
+      var pre = document.createElement("pre"); pre.setAttribute("data-code", code);
+      box.append(h, pre); out.push(box);
+    }
+    return out.length ? out : null;
+  }
+  function typeCode(pre, code) {                                        // les lignes défilent une à une, en blanc sur noir
+    var lines = code.split("\n"), n = 0, step = Math.max(1, Math.ceil(lines.length / 60));
+    (function go() {
+      n = Math.min(lines.length, n + step); pre.textContent = lines.slice(0, n).join("\n"); pre.scrollTop = pre.scrollHeight;
+      if (n < lines.length) setTimeout(go, 40);
+    })();
+  }
+  function mk(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
+  function norm(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+
+  // ---------- Compétences : tout ce que fait l'appli, aussi à la voix ----------
+  var RET = /^\s*(?:jarvis[ ,]+)?(?:retiens(?: bien)?|souviens[- ]toi|rappelle[- ]toi|n['’]oublie pas)\s+(?:que\s+|qu['’]|de\s+|d['’])?(.{3,300})$/i;
+  var OUB = /^\s*(?:jarvis[ ,]+)?(?:oublie|efface)\s+(?:tout|ta m[ée]moire|la m[ée]moire|ce que je t['’]ai dit)\b/i;
+  var QUE = /(qu['’]est[- ]ce que tu sais (?:sur|de) moi|que sais[- ]tu (?:sur|de) moi|ce que tu sais sur moi|ta m[ée]moire|ma m[ée]moire)/i;
+  var IMGA = /\b(fais|fait|faire|genere|generer|cree|creer|dessine|dessiner|donne|montre|imagine|invente)\b.{0,30}\b(image|photo|illustration|dessin|logo|affiche|wallpaper|portrait|visuel|fond d.ecran)s?\b/;
+  var IMGB = /^\s*(une?\s+)?(image|photo|dessin|illustration)\s+(de|d.)/;
+  var GHV = /\b(modifie|modifier|change|changer|ajoute|ajouter|rajoute|corrige|corriger|supprime|supprimer|remplace|remplacer|mets|met|retire|retirer|enleve|enlever|update|edit)\b/;
+  var GHT = /(github|depot|\brepo\b|\b[a-z0-9_-]+\.(html|js|css)\b)/;
+  var pendingAct = null;
+
+  function put(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  async function skills(text) {
+    var n = norm(text).replace(/^jarvis[ ,]+/, "").trim(), m;
+    // réponse oui / non à une carte en attente (GitHub)
+    if (pendingAct) {
+      var pa = pendingAct;
+      if (/^(oui|ouais|ok|okay|d accord|confirme|valide|vas y|go|fusionne|fais le|envoie)\b/.test(n)) { pendingAct = null; return pa.yes(); }
+      if (/^(non|annule|laisse|stop|nan)\b/.test(n)) { pendingAct = null; return pa.no(); }
+      pendingAct = null;
+    }
+    // mémoire
+    if (OUB.test(text)) { memSet([]); return { reply: "C'est fait, j'ai tout oublié." }; }
+    if ((m = text.match(RET))) {
+      var fait = m[1].trim().replace(/[.!\s]+$/, ""), mem = memGet();
+      if (mem.indexOf(fait) === -1) mem.push(fait); memSet(mem);
+      return { reply: "C'est noté, je m'en souviendrai." };
+    }
+    if (QUE.test(text) && text.length < 80) { var l = memGet(); return { reply: l.length ? "Voilà ce que je sais : " + l.join(" ; ") + "." : "Je ne sais encore rien de spécial sur toi. Dis-moi « retiens que… » et je le garde." }; }
+    // réglages rapides
+    if (/\b(coupe|desactive|arrete|enleve|mets? en sourdine)\b.{0,12}\b(la )?(voix|son)\b/.test(n) || /\bparle plus\b/.test(n)) { put("jarvis_voice", "off"); return { reply: "D'accord, je ne parlerai plus. Tu peux me relire." }; }
+    if (/\b(remets?|active|reactive|rallume)\b.{0,12}\b(la )?voix\b/.test(n)) { put("jarvis_voice", "on"); return { reply: "La voix est de retour." }; }
+    if (/\bmode (prof|professeur|cours)\b/.test(n) && !/(stop|arret|desactiv|normal|quitte)/.test(n)) { put("jarvis_prof", "1"); return { reply: "Mode professeur activé. Dis-moi ce que tu veux apprendre." }; }
+    if (/(stop|arret|desactiv|quitte|sors|fini).{0,15}mode (prof|professeur|cours)|mode (prof|professeur|cours).{0,12}(stop|arret|desactiv|normal)|mode normal/.test(n)) { put("jarvis_prof", "0"); return { reply: "Mode professeur arrêté." }; }
+    // aller dans l'appli
+    var go = null, say2 = "";
+    if (/\b(ouvre|va|affiche|montre|lance|mets? moi)\b.{0,25}\b(parametres?|reglages?)\b/.test(n) || /^(les )?(parametres?|reglages?)$/.test(n)) { go = "settings"; say2 = "J'ouvre les paramètres."; }
+    else if (/\b(ouvre|va|affiche|montre|lance)\b.{0,25}\b(bibliotheque|centre de liens|mes liens)\b/.test(n)) { go = "lib"; say2 = "J'ouvre la bibliothèque."; }
+    else if (/\b(ouvre|va|affiche|montre|lance)\b.{0,25}\b(telecommande|mes appareils|appareils)\b/.test(n)) { go = "devices"; say2 = "J'ouvre la télécommande."; }
+    else if (/\b(nouvelle|autre|demarre une nouvelle)\b.{0,12}\b(conversation|discussion|chat)\b/.test(n)) { go = "new"; say2 = "Nouvelle conversation."; }
+    else if (/\b(ouvre|affiche|montre)\b.{0,20}\b(mes conversations|l historique|mon historique)\b/.test(n)) { go = "history"; say2 = "J'ouvre ton historique."; }
+    if (go) return { reply: say2, go: "/?go=" + go };
+    // créer une image
+    if (IMGA.test(n) || IMGB.test(n)) return makeImage(text);
+    // modifier le site (GitHub)
+    if (GHV.test(n) && GHT.test(n)) return ghPlan(text);
+    return null;
+  }
+
+  async function makeImage(text) {
+    var data = {}, status = 0;
+    try {
+      var r = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: text }) });
+      status = r.status; try { data = await r.json(); } catch (e) {}
+    } catch (e) { data = { reply: "Je n'arrive pas à joindre le serveur. Vérifie ta connexion." }; }
+    if (!data.image) return { reply: data.reply || ("Erreur du serveur (" + status + ")") };
+    var im = mk("img", "gen"); im.src = data.image; im.alt = "Image créée";
+    var bar = mk("div", "rb"), dl = mk("button", "", "Télécharger");
+    dl.onclick = function () { var a = document.createElement("a"); a.href = data.image; a.download = "jarvis-image.jpg"; a.click(); };
+    var again = mk("button", "no", "Une autre"); again.onclick = function () { send(text); };
+    bar.append(dl, again);
+    return { reply: "Voilà ton image, mon gars.", rich: [im, bar] };
+  }
+
+  function pin() { return ls("jarvis_pin", ""); }
+  async function gh(path, body) {
+    var r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "x-jarvis-pin": pin() }, body: JSON.stringify(body) });
+    var d = {}; try { d = await r.json(); } catch (e) {}
+    if (r.status === 401) { try { localStorage.removeItem("jarvis_pin"); } catch (e) {} }
+    return { status: r.status, data: d };
+  }
+  function askPin(text) {
+    var bar = mk("div", "rb"), inp = mk("input", "pin"); inp.type = "password"; inp.placeholder = "Code secret de Jarvis"; inp.autocomplete = "off";
+    var ok = mk("button", "", "OK");
+    ok.onclick = function () { if (!inp.value.trim()) return; put("jarvis_pin", inp.value.trim()); send(text); };
+    inp.onkeydown = function (e) { if (e.key === "Enter") ok.onclick(); };
+    bar.append(inp, ok);
+    return { reply: "Il me faut ton code secret pour toucher au site. Tape-le une seule fois, je m'en souviens.", rich: [bar] };
+  }
+  async function ghPlan(text) {
+    if (!pin()) return askPin(text);
+    var res; try { res = await gh("/api/gh/plan", { instruction: text }); } catch (e) { return { reply: "Je n'arrive pas à joindre le serveur. Vérifie ta connexion." }; }
+    var d = res.data;
+    if (res.status === 401) return askPin(text);
+    if (!d.path) return { reply: d.reply || ("Erreur du serveur (" + res.status + ")") };
+    var box = mk("div", "ghd"), h = mk("div", "gh", "Modification proposée : " + d.path);
+    h.appendChild(mk("small", "", "+" + d.add + " ligne(s) · −" + d.del + " · rien n'est enregistré tant que tu n'as pas confirmé"));
+    var pre = mk("pre", "");
+    (d.diff || []).forEach(function (t) { var c = t.charAt(0); pre.appendChild(mk("span", c === "+" ? "a" : c === "-" ? "d" : "g", t.length > 1 ? t : " ")); });
+    box.append(h, pre);
+    var bar = mk("div", "rb"), ok = mk("button", "", "Confirmer"), no = mk("button", "no", "Annuler");
+    bar.append(ok, no);
+    function fin(t) { bar.textContent = ""; bar.appendChild(mk("small", "", t)); }
+    async function confirmer() {
+      ok.disabled = no.disabled = true; ok.textContent = "Envoi…";
+      var r; try { r = await gh("/api/gh/apply", { path: d.path, content: d.content, instruction: d.instruction }); } catch (e) { r = { status: 0, data: { reply: "Connexion perdue." } }; }
+      if (!r.data.number) { var er = r.data.reply || ("Erreur (" + r.status + ")"); fin(er); return { reply: er }; }
+      bar.textContent = "";
+      bar.appendChild(mk("small", "", "Préparé sur une branche à part (n°" + r.data.number + "). Le site n'a pas changé."));
+      var go = mk("button", "", "Fusionner et mettre en ligne"), see = mk("a", "", "Voir sur GitHub"); see.href = r.data.url; see.target = "_blank"; see.rel = "noopener";
+      bar.append(go, see);
+      async function fusionner() {
+        go.disabled = true; go.textContent = "Fusion…";
+        var m; try { m = await gh("/api/gh/merge", { number: r.data.number }); } catch (e) { m = { status: 0, data: { reply: "Connexion perdue." } }; }
+        var t = m.data.merged ? "C'est fusionné ✓ Le site se met à jour dans 1 à 2 minutes." : (m.data.reply || ("Erreur (" + m.status + ")"));
+        fin(t); return { reply: m.data.merged ? "C'est fusionné. Le site se met à jour dans une ou deux minutes." : t };
+      }
+      go.onclick = function () { send("oui"); };
+      pendingAct = { yes: fusionner, no: function () { fin("Gardé sur la branche, rien n'est en ligne."); return { reply: "D'accord, je ne mets rien en ligne." }; } };
+      return { reply: "C'est préparé à part. Je le mets en ligne ?", again: true };
+    }
+    ok.onclick = function () { send("oui"); };
+    no.onclick = function () { send("non"); };
+    pendingAct = { yes: confirmer, no: function () { fin("Annulé. Rien n'a été changé."); return { reply: "C'est annulé, rien n'a changé." }; } };
+    return { reply: "J'ai préparé la modification. Regarde ce qui change. Je confirme ?", rich: [box, bar], again: true };
+  }
+
   // ---------- Envoi à Jarvis ----------
   async function send(text) {
     text = String(text || "").trim(); if (!text) return;
@@ -175,32 +362,38 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     try { if (rec) { rec.onend = null; rec.onresult = null; rec.onerror = null; rec.abort(); } } catch (e) {}
     stopTalk(); touch(); showKb(false);
     setState("think"); $("txt").textContent = text; $("card").classList.remove("on");
-    var reply, links = [];
+    var reply, links = [], rich = null;
     wantAgain = false;
     try {
+      var sk = null;
+      try { sk = await skills(text); } catch (e) { sk = null; }              // tout ce que l'appli sait faire : images, mémoire, réglages, GitHub…
       var op = null;
-      try { op = window.jarvisOps ? await window.jarvisOps.handle(text) : null; } catch (e) { op = null; }   // ordre pour le téléphone (WhatsApp, applis, appels)
-      if (op) { reply = op.reply; wantAgain = !!op.again; }
+      if (!sk) { try { op = window.jarvisOps ? await window.jarvisOps.handle(text) : null; } catch (e) { op = null; } }   // ordre pour le téléphone (WhatsApp, applis, appels)
+      if (sk) { reply = sk.reply; rich = sk.rich || null; wantAgain = !!sk.again; if (sk.go) setTimeout(function () { location.href = sk.go; }, 1300); }
+      else if (op) { reply = op.reply; wantAgain = !!op.again; }
       else {
-        var body = { message: text, history: hist }; if (ls("jarvis_prof", "0") === "1") body.prof = true;
+        var body = { message: text, history: withMemory(hist) }; if (ls("jarvis_prof", "0") === "1") body.prof = true;
         var r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         var d = {}; try { d = await r.json(); } catch (e) {}
         reply = d.reply || ("Erreur du serveur (" + r.status + ")"); links = Array.isArray(d.links) ? d.links : [];
+        if (r.ok && /```/.test(reply)) rich = codeCards(reply);
       }
     } catch (e) { reply = "Je n'arrive pas à joindre le serveur. Vérifie ta connexion."; }
-    hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10);
+    hist.push({ role: "user", content: text }, { role: "assistant", content: reply }); hist = hist.slice(-10); keep(text, reply, rich);
     var isErr = /^(Je n'arrive pas|Erreur du serveur|Jarvis est très sollicité)/.test(reply);   // un message d'erreur ne se lit pas à voix haute
     var talk = null;
     if (!isErr && ls("jarvis_voice", "on") !== "off") talk = prepare(reply);                      // la voix se fabrique pendant que Jarvis « réfléchit »
     if (talk) await Promise.race([talk.ready, new Promise(function (ok) { setTimeout(ok, 2200); })]);
-    show(reply, links); touch(); sending = false;
+    show(reply, links, rich); touch(); sending = false;
     if (isErr) { setState("idle"); say("Une autre question ?"); chips(); }
     else if (talk) { setState("talk"); talk.play(); }
     else speak(reply);
   }
-  function plain(t) { var s = String(t).replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim(); return s || "Voilà, le code est dans l'application."; }
-  function show(reply, links) {
-    var c = $("card"), a = $("ans"), l = $("links"); a.textContent = ""; l.textContent = "";
+  function plain(t) { var s = String(t).replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim(); return s || "Voilà le code, il est à l'écran."; }
+  function show(reply, links, rich) {
+    var c = $("card"), a = $("ans"), l = $("links"), R = $("rich"); a.textContent = ""; l.textContent = ""; R.textContent = "";
+    R.classList.toggle("on", !!rich); c.classList.toggle("big", !!rich);
+    if (rich) rich.forEach(function (n) { R.appendChild(n); });
     plain(reply).split(" ").forEach(function (w, i) {
       var s = document.createElement("span"); s.textContent = w; if (i < 40) s.style.animationDelay = (i * 0.012) + "s"; else s.style.animationDuration = ".01s"; a.appendChild(s);
     });
@@ -210,6 +403,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       x.textContent = (k && (k.title || k.name)) || u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28); l.appendChild(x);
     });
     c.classList.remove("on"); void c.offsetWidth; c.classList.add("on"); c.scrollTop = 0;
+    R.querySelectorAll("pre[data-code]").forEach(function (p) { typeCode(p, p.getAttribute("data-code")); });
   }
 
   // ---------- Voix ----------
