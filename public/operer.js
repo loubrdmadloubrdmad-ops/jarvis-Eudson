@@ -171,9 +171,7 @@
     if (!OPS.test(t) || t.split(" ").length > 70) return null;
     var it = localIntent(raw) || await intent(raw);
     if (!it || it.action === "none") {
-      // Le message d'erreur seulement si c'est clairement un ordre pour le téléphone (« écris du code » doit aller au chat)
-      var ordre = /\b(whatsapp|watsap|appelle|appeler)\b/.test(t) || /\b(ecris|ecrire|envoie|envoyer)(-moi)? (un )?(message|sms|texto)\b/.test(t) || /\b(ecris|ecrire|envoie|envoyer) a (?!propos\b)[a-z]+/.test(t);
-      if (ordre && !it) return done("Je n'ai pas réussi à comprendre l'ordre. Dis-le autrement, par exemple : écris à Maman sur WhatsApp que j'arrive.");
+      if ((/\b(whatsapp|watsap|appelle|appeler)\b/.test(t) || /\b(ecris|ecrire|envoie|envoyer)(-moi)? (un )?(message|sms|texto)\b/.test(t) || /\b(ecris|ecrire|envoie|envoyer) a (?!propos\b)[a-z]+/.test(t)) && !it) return done("Je n'ai pas réussi à comprendre l'ordre. Dis-le autrement, par exemple : écris à Maman sur WhatsApp que j'arrive.");
       return null;
     }
     if (it.action === "open_app" && it.app) return openApp(it.app);
