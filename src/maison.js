@@ -63,6 +63,20 @@ export async function handleMaison(request, env, url) {
   if (!url.pathname.startsWith("/api/maison/")) return null;
   const ready = !!(env.HA_URL && env.HA_TOKEN && env.GEMINI_API_KEY);
   if (url.pathname === "/api/maison/status") return J(200, { ready });
+
+  // Liste des appareils que Home Assistant connaît en ce moment (rien n'est écrit en dur : un nouvel appareil apparaît tout seul)
+  if (url.pathname === "/api/maison/devices") {
+    if (!ready) return J(200, { ready: false, reply: "La maison n'est pas encore branchée : il manque HA_URL et HA_TOKEN dans Cloudflare." });
+    try {
+      const r = await ha(env, "/api/states");
+      if (!r.ok) return J(200, { ready: true, reply: "Home Assistant ne répond pas (" + r.status + ")." });
+      const st = await r.json();
+      const devices = st.filter((s) => DOMAINS.includes(String(s.entity_id).split(".")[0]) && s.state !== "unavailable")
+        .map((s) => ({ id: s.entity_id, name: (s.attributes && s.attributes.friendly_name) || s.entity_id }));
+      return J(200, { ready: true, devices });
+    } catch (e) { return J(200, { ready: true, reply: "Je n'arrive pas à joindre ta maison. Vérifie que le lien Tailscale est actif." }); }
+  }
+
   if (url.pathname !== "/api/maison/do" || request.method !== "POST") return J(404, { reply: "Introuvable." });
   if (!ready) return J(200, { reply: "La maison n'est pas encore branchée : il manque HA_URL et HA_TOKEN dans Cloudflare." });
 
