@@ -4,7 +4,7 @@
   if (window.__splash || !document.body) return;
   window.__splash = true;
   var reduce = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  var MIN = reduce ? 800 : 3000;      // durée minimale de l'animation (ms)
+  var MIN = reduce ? 800 : 1500;      // durée minimale de l'animation (ms)
   var MAX = 7000;                     // sécurité : on ne bloque jamais plus longtemps
   var t0 = Date.now(), done = false, raf = 0;
 
