@@ -87,11 +87,11 @@ html,body{height:100%;margin:0;background:#000;overflow:hidden;
 #dnew{display:flex;align-items:center;gap:12px;height:56px;border:0;border-radius:28px;background:#2f5bff;color:#fff;font-size:20px;font-weight:500;padding:0 24px 0 20px;cursor:pointer;font-family:inherit}
 #dnew svg,#dset svg,#dsb svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #dset{width:56px;height:56px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:#2a2a2a;color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
-.code{align-self:stretch;max-width:100%;background:#0b0b0d;border:1px solid rgba(255,255,255,.22);border-radius:16px;overflow:hidden;animation:in .25s ease both}
-.code .ch{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 14px;background:#161618;font-size:13px;color:#aeb3bc}
+.code{align-self:stretch;max-width:100%;background:#000;border:2px solid #000;border-radius:16px;overflow:hidden;animation:in .25s ease both}
+.code .ch{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 14px;background:#000;border-bottom:1px solid #000;font-size:13px;color:#fff}
 .code .ch div{display:flex;gap:6px}
-.code .ch button{background:#d9dde4;color:#000;border:0;border-radius:999px;padding:7px 13px;font:600 12px system-ui,sans-serif;cursor:pointer}
-.code pre{margin:0;padding:12px 14px;overflow:auto;max-height:55vh;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#e8ebf0;white-space:pre;tab-size:2}
+.code .ch button{background:#fff;color:#000;border:0;border-radius:999px;padding:7px 13px;font:600 12px system-ui,sans-serif;cursor:pointer}
+.code pre{margin:0;padding:12px 14px;overflow:auto;max-height:55vh;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#fff;text-shadow:0 1px 0 #000;background:#000;white-space:pre;tab-size:2}
 #msgs{display:none;position:absolute;left:0;right:0;top:0;bottom:12%;overflow-y:auto;
   padding:calc(env(safe-area-inset-top) + 18px) 14px 12px;flex-direction:column;gap:10px;
   -webkit-overflow-scrolling:touch}
@@ -357,10 +357,22 @@ function addRich(text){
     act.append(cp, dl); head.append(nm, act);
     const pre = document.createElement("pre"); pre.textContent = code;
     box.append(head, pre); msgs.appendChild(box);
+    if (window.__typeCode) typeCode(pre, code);
     last = re.lastIndex;
     if (m[3] === "") break;
   }
   bubble(text.slice(last));
+}
+// Le code défile ligne par ligne (une seule fois, quand Jarvis vient de l'écrire)
+function typeCode(pre, code){
+  const lines = code.split("\n"), per = Math.max(1, Math.ceil(lines.length / 60));
+  let i = 0; pre.textContent = "";
+  const t = setInterval(() => {
+    i = Math.min(lines.length, i + per);
+    pre.textContent = lines.slice(0, i).join("\n");
+    pre.scrollTop = pre.scrollHeight; msgs.scrollTop = msgs.scrollHeight;
+    if (i >= lines.length) clearInterval(t);
+  }, 40);
 }
 function spoken(t){
   if (t.indexOf("```") === -1) return t;
@@ -400,7 +412,7 @@ async function ask(text){
   const talk = (!isErr && window.speakPrepare) ? window.speakPrepare(spoken(reply)) : null;
   if (talk) await Promise.race([talk.ready, new Promise((ok) => setTimeout(ok, 2200))]);
   wait.remove();
-  add(reply, "j");
+  window.__typeCode = true; add(reply, "j"); window.__typeCode = false;
   if (talk) talk.play(); else if (!isErr) speak(spoken(reply));
   if (!isErr) record(shown || "", photos.length > 0, reply);
   history.push({ role: "user", content: text }, { role: "assistant", content: reply });
@@ -514,4 +526,4 @@ mic.addEventListener("click", () => {
 <script src="chat.js"></script>
 <script src="micro.js"></script>
 </body>
-</html>
+  </html>
