@@ -280,7 +280,10 @@ export default {
 
     // Plusieurs modèles : si l'un est surchargé (503) ou absent (404), on essaie le suivant.
     // (les anciens modèles 2.5 sont en fin de liste : Google les réserve aux anciens utilisateurs)
+    // Discussion simple : le modèle « lite » répond bien plus vite. Code, cours et photos gardent le modèle complet.
+    const vite = !prof && !codeMode && !image;
     const models = [
+      ...(vite ? ["gemini-flash-lite-latest"] : []),
       env.GEMINI_MODEL || "gemini-flash-latest",
       "gemini-3.8-flash",
       "gemini-3.6-flash",
