@@ -6,7 +6,7 @@
   if (typeof speak !== "function" || typeof player === "undefined") return;
 
   var MAX_CHARS = 520;      // on ne lit jamais plus que ça à voix haute
-  var FIRST = 140;          // première partie courte : elle arrive vite
+  var FIRST = 70;           // première partie très courte : la voix démarre vite
   var NEXT = 260;           // les parties suivantes sont un peu plus longues
 
   // Coupe le texte en parties : une première courte, puis quelques-unes plus longues
@@ -18,6 +18,12 @@
     }
     var sents = t.match(/[^.!?…]+(?:[.!?…]+|$)\s*/g) || [t];
     var out = [], cur = "", lim = FIRST;
+    // une première phrase trop longue est coupée à la virgule : le début part tout de suite
+    var f0 = (sents[0] || "").trim();
+    if (f0.length > 90) {
+      var cut = Math.max(f0.lastIndexOf(", ", 85), f0.lastIndexOf(" ", 80));
+      if (cut > 25) { sents = [f0.slice(0, cut + 1)].concat([f0.slice(cut + 1)], sents.slice(1)); }
+    }
     sents.forEach(function (s) {
       s = s.trim(); if (!s) return;
       if (cur && (cur + " " + s).length > lim) { out.push(cur); cur = s; lim = NEXT; }
