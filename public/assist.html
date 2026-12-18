@@ -128,7 +128,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   var NATIVE = Q.get("native") === "1";
   if (NATIVE) document.documentElement.classList.add("native");
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var sending = false, hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0, wantAgain = false;
+  var sending = false, hist = [], state = "idle", rec = null, audio = new Audio(), idleT = 0, amp = 0.12, kick = 0, wantAgain = false, empties = 0, closeAfter = false;
   function ls(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
 
   // ---------- États ----------
@@ -177,7 +177,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
         var r = ev.results[i], t = (r[0] && r[0].transcript) || "";
         if (r.isFinal !== false) { fin += " " + t; got = true; } else itm += " " + t;
       }
-      text = (fin + " " + itm).replace(/\s+/g, " ").trim(); kick = 1; touch();
+      text = (fin + " " + itm).replace(/\s+/g, " ").trim(); kick = 1; empties = 0; touch();
       $("txt").textContent = text;
     };
     rec.onerror = function (e) {
@@ -186,6 +186,10 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
     };
     rec.onend = function () {
       if (got && text) { if (!sent) { sent = true; send(text); } }       // une seule fois : sinon boucle infinie
+      else if (NATIVE && state === "listen") {                           // personne n'a parlé : une seconde chance, puis il se ferme
+        if (++empties >= 2) { close(); return; }
+        setTimeout(listen, 300);
+      }
       else if (state === "listen") { setState("idle"); say("Touche l'orbe pour parler"); $("txt").textContent = ""; }
     };
     try { rec.start(); } catch (e) { setState("idle"); }
@@ -260,6 +264,8 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       if (/^(non|annule|laisse|stop|nan)\b/.test(n)) { pendingAct = null; return pa.no(); }
       pendingAct = null;
     }
+    // fermer à la voix
+    if (n.split(" ").length <= 5 && /^(merci|ok merci|c est bon|ca suffit|ca va aller|ferme( toi)?|au revoir|a plus|a toute|bye|kanpe|stop jarvis|arrete toi)\b/.test(n)) return { reply: "À plus, mon gars.", close: true };
     // mémoire
     if (OUB.test(text)) { memSet([]); return { reply: "C'est fait, j'ai tout oublié." }; }
     if ((m = text.match(RET))) {
@@ -383,7 +389,7 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
       try { sk = await skills(text); } catch (e) { sk = null; }              // tout ce que l'appli sait faire : images, mémoire, réglages, GitHub…
       var op = null;
       if (!sk) { try { op = window.jarvisOps ? await window.jarvisOps.handle(text) : null; } catch (e) { op = null; } }   // ordre pour le téléphone (WhatsApp, applis, appels)
-      if (sk) { reply = sk.reply; rich = sk.rich || null; wantAgain = !!sk.again; if (sk.go) setTimeout(function () { location.href = sk.go; }, 1300); }
+      if (sk) { reply = sk.reply; rich = sk.rich || null; wantAgain = !!sk.again; closeAfter = !!sk.close; if (sk.go) setTimeout(function () { location.href = sk.go; }, 1300); }
       else if (op) { reply = op.reply; wantAgain = !!op.again; }
       else {
         var body = { message: text, history: withMemory(hist) }; if (ls("jarvis_prof", "0") === "1") body.prof = true;
@@ -426,7 +432,9 @@ footer{position:relative;width:100%;height:74px;display:flex;align-items:center;
   function endTalk() {
     if (state === "talk" || state === "think") { setState("idle"); say("Une autre question ?"); chips(); }
     touch();
-    if (wantAgain) { wantAgain = false; setTimeout(listen, 350); }      // Jarvis vient de poser une question (oui / non, à qui…) : il t'écoute tout de suite
+    if (closeAfter) { closeAfter = false; setTimeout(close, 300); return; }          // « merci », « à plus » : il se ferme tout seul
+    if (wantAgain) { wantAgain = false; empties = 0; setTimeout(listen, 350); }      // Jarvis vient de poser une question (oui / non, à qui…) : il t'écoute tout de suite
+    else if (NATIVE) { setTimeout(listen, 450); }                                     // mains libres : il réécoute tout seul, sans toucher l'écran
   }
   // Voix rapide : la réponse est coupée en phrases, toutes préparées en même temps, lues l'une après l'autre
   function parts(t) {
