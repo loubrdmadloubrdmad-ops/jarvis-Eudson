@@ -28,10 +28,13 @@ public class WakeService extends Service {
     static final String ACT_STOP = "com.eudson.jarvis.WAKE_STOP";
     static final String ACT_RESUME = "com.eudson.jarvis.WAKE_RESUME";
     static final String ACT_PAUSE = "com.eudson.jarvis.WAKE_PAUSE";
+    static final String ACT_HOLD = "com.eudson.jarvis.WAKE_HOLD";
     static final float THRESHOLD = 0.50f;      // plus haut = moins de faux départs (0.35 se déclenchait tout seul)
     static final float SURE = 0.85f;           // un score aussi haut suffit tout de suite
 
     static volatile boolean running = false;
+    /** L'appli est ouverte à l'écran : le mot de réveil se tait, pour que le micro du clavier (dictée Google) et celui de l'appli marchent. */
+    static volatile boolean appOpen = false;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean loop = false;
@@ -43,11 +46,18 @@ public class WakeService extends Service {
     private long lastNotif = 0;
     private float shownScore = 0f;
     private int hits = 0;                       // nombre de morceaux d'affilée au-dessus du seuil
-    private final Runnable unpause = () -> paused = false;   // réécoute automatique si personne ne nous rend la main
+    private final Runnable unpause = () -> paused = appOpen;   // réécoute automatique si personne ne nous rend la main
 
     static void resume(Context c) {
         if (!running) return;
         try { c.startService(new Intent(c, WakeService.class).setAction(ACT_RESUME)); } catch (Exception e) { }
+    }
+
+    /** L'appli passe au premier plan (hold) ou à l'arrière-plan (release) : le mot de réveil se tait ou reprend. */
+    static void appVisible(Context c, boolean open) {
+        appOpen = open;
+        if (!running) return;
+        try { c.startService(new Intent(c, WakeService.class).setAction(open ? ACT_HOLD : ACT_RESUME)); } catch (Exception e) { }
     }
 
     /** Le micro de l'appli (bouton micro) en a besoin : on lui laisse la place. */
@@ -73,7 +83,12 @@ public class WakeService extends Service {
             main.removeCallbacks(unpause);
             if (eng != null) eng.reset();
             hits = 0;
-            paused = false;
+            paused = appOpen;                           // appli ouverte : on ne reprend pas le micro
+            return START_STICKY;
+        }
+        if (ACT_HOLD.equals(a)) {
+            main.removeCallbacks(unpause);
+            paused = true;                              // la boucle rend le micro tout de suite
             return START_STICKY;
         }
         if (ACT_PAUSE.equals(a)) {
@@ -88,6 +103,7 @@ public class WakeService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        paused = appOpen;
         if (!loop) startLoop();
         return START_STICKY;
     }
