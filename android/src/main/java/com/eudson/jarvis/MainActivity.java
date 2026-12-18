@@ -295,6 +295,12 @@ public class MainActivity extends Activity {
             return;
         }
         WakeService.pause(this);          // l'écoute du mot de réveil rend le micro, sinon le micro de l'appli ne t'entend pas
+        // le service a besoin d'un instant pour lâcher le micro : on attend un peu avant de démarrer la reconnaissance (sinon le message est perdu)
+        web.postDelayed(this::beginListen, WakeService.running && !WakeService.appOpen && !isAssist() ? 400 : 60);
+    }
+
+    void beginListen() {
+        final String lang = listenLang;
         if (sr != null) sr.destroy();
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
@@ -348,6 +354,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (waitingSettings) { waitingSettings = false; wakeSetup(false); }
+        if (!isAssist()) WakeService.appVisible(this, true);     // appli ouverte : le mot de réveil libère le micro (dictée du clavier, micro de l'appli)
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!isAssist()) WakeService.appVisible(this, false);    // appli fermée ou écran éteint : le mot de réveil écoute de nouveau
     }
 
     void wakeBoot() {
@@ -479,4 +492,4 @@ public class MainActivity extends Activity {
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
-                                       }
+                                         }
