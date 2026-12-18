@@ -1,6 +1,6 @@
 // Jarvis : la voix. 1) ElevenLabs (ta voix) ; 2) si elle n'a plus de crédits, la voix naturelle de Google (Gemini) avec la même clé GEMINI_API_KEY.
 // On n'utilise plus jamais la voix robotique du téléphone.
-const GEMINI_TTS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"];
+const GEMINI_TTS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];   // le modèle « lite » fabrique la voix plus vite
 let elOffUntil = 0;      // après un refus d'ElevenLabs (crédits finis, clé…), on passe directement à Gemini pendant 30 minutes
 
 const json = (status, obj) =>
@@ -96,4 +96,4 @@ export async function handleSpeak(request, env, url) {
     why += (why ? " | " : "") + "Gemini sans réponse";
   }
   return json(502, { reply: why || "Voix non configurée." });
-                                                                 }
+}
