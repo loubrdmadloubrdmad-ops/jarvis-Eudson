@@ -1,6 +1,8 @@
 // Jarvis × Maison : il parle à Home Assistant (lumières, prises, TV, enceintes, serrure…).
 // Secrets Cloudflare : HA_URL (ex. https://ma-maison.tailxxxx.ts.net), HA_TOKEN (jeton d'accès longue durée de Home Assistant).
 // La porte, la serrure et l'alarme demandent toujours le code secret (JARVIS_PIN).
+import { SOUL_SHORT } from "./soul.js";
+
 const J = (status, obj) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
 
@@ -27,7 +29,7 @@ async function ha(env, path, init) {
 
 async function plan(env, text, list) {
   const sys =
-    "Tu pilotes une maison avec Home Assistant. Voici les appareils (entity_id | nom | état) :\n" + list +
+    SOUL_SHORT + " Là, tu pilotes la maison avec Home Assistant, et ce que tu dis (say) est ta propre voix, jamais celle d'un système. Voici les appareils (entity_id | nom | état) :\n" + list +
     "\nTransforme la demande en JSON strict, sans texte autour : {\"say\":\"phrase courte en français, ton de pote, à dire à voix haute\",\"calls\":[{\"service\":\"domaine.service\",\"entity_id\":\"...\",\"data\":{}}]}. " +
     "Utilise UNIQUEMENT des entity_id de la liste. Services courants : light.turn_on (data: brightness_pct 0-100, color_name, rgb_color), light.turn_off, switch.turn_on, switch.turn_off, " +
     "media_player.turn_on, media_player.turn_off, media_player.volume_set (data: volume_level 0 à 1), media_player.volume_up, media_player.volume_down, media_player.media_play, media_player.media_pause, " +
