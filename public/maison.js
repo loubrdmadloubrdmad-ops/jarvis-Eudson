@@ -38,6 +38,7 @@
     try {
       var r = await fetch("/api/maison/do", { method: "POST", headers: h, body: JSON.stringify({ text: text }) });
       var d = await r.json();
+      if (!d.needPin) { try { if (window.jarvisJournal) window.jarvisJournal.add("maison", d.reply || "C'est fait."); } catch (e) {} }   // le carnet partagé
       return { reply: d.reply || "C'est fait.", needPin: !!d.needPin };
     } catch (e) { return { reply: "Je n'arrive pas à joindre le serveur. Vérifie ta connexion." }; }
   }
