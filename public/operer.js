@@ -82,6 +82,21 @@
     return { num: list[0].p, name: list[0].n };
   }
 
+  // ---------- Conseil d'ami : Jarvis dit ce qu'il voit, propose mieux, puis c'est Eudson qui décide ----------
+  var COLERE = /\b(je te deteste|je te hais|connard|connasse|salope|salaud|va te faire|ferme ta gueule|ta gueule|j en ai marre de toi|c est fini entre nous|on est fini|je te quitte|je t emmerde|fous moi la paix|degage)\b/;
+  function conseil(kind, name, text, hour) {
+    var h = typeof hour === "number" ? hour : new Date().getHours();     // heure du téléphone
+    if (kind === "wa" && COLERE.test(norm(text))) {
+      return "Attends, mon gars. Ce message risque de blesser " + name + ", et un message parti ne se rattrape pas. Tu peux aussi me le redire autrement et je l'écris.";
+    }
+    if (h >= 23 || h < 5) {
+      return "Il est " + h + " h, " + name + " dort peut-être. Tu veux vraiment " + (kind === "wa" ? "lui écrire" : "l'appeler") + " maintenant ?";
+    }
+    return "";
+  }
+  // Le carnet partagé (défini dans memory.js) : ce que Jarvis fait sur le téléphone, tous ses cerveaux le savent
+  function jr(src, txt) { try { if (window.jarvisJournal) window.jarvisJournal.add(src, txt); } catch (e) {} }
+
   // ---------- Actions ----------
   function openApp(name) {
     var B = bridge();
@@ -100,10 +115,15 @@
     if (isAnswer(c)) return c;
     var run = function () {
       var r = String(B.whatsapp(c.num, text));
-      if (r === "ok") return done("J'envoie ton message à " + c.name + ".");
+      if (r === "ok") { jr("téléphone", "message WhatsApp envoyé à " + c.name); return done("J'envoie ton message à " + c.name + "."); }
       if (r === "manual") return done("Le message pour " + c.name + " est écrit dans WhatsApp, il te reste à appuyer sur envoyer. Pour que j'envoie tout seul, dis : configure les commandes.");
       return done("Je ne trouve pas WhatsApp sur ce téléphone.");
     };
+    var adv = conseil("wa", c.name, text);
+    if (adv) {                                       // un ami prévient, même si la confirmation est coupée
+      ask_({ kind: "confirm", run: run });
+      return done(adv + " Dis oui pour envoyer quand même, ou non pour annuler.", true, true);
+    }
     if (confirmOn()) {
       ask_({ kind: "confirm", run: run });
       return done("Je dis à " + c.name + " sur WhatsApp : « " + text + " » Dis oui pour envoyer, ou non.", true, true);
@@ -119,8 +139,14 @@
     if (isAnswer(c)) return c;
     var run = function () {
       var r = String(B.call(c.num));
+      jr("téléphone", "appel lancé à " + c.name);
       return r === "ok" ? done("J'appelle " + c.name + ".") : done("J'ai composé le numéro de " + c.name + ", appuie sur appeler.");
     };
+    var adv = conseil("call", c.name, "");
+    if (adv) {
+      ask_({ kind: "confirm", run: run });
+      return done(adv + " Dis oui pour lancer l'appel, ou non pour annuler.", true, true);
+    }
     if (confirmOn()) {
       ask_({ kind: "confirm", run: run });
       return done("J'appelle " + c.name + ". Dis oui pour lancer l'appel, ou non.", true, true);
@@ -180,7 +206,7 @@
     return null;
   }
 
-  window.jarvisOps = { handle: handle, setup: setup, state: function () { try { return JSON.parse(bridge().state()); } catch (e) { return null; } } };
+  window.jarvisOps = { handle: handle, setup: setup, conseil: conseil, state: function () { try { return JSON.parse(bridge().state()); } catch (e) { return null; } } };
 
   // ---------- Dans l'écran principal : on se branche devant « ask » ----------
   if (typeof window.ask === "function" && typeof add === "function" && typeof msgs !== "undefined") {
