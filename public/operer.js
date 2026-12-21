@@ -22,7 +22,7 @@
   var SETUP = /\b(configure|configurer|active|activer|autorise|autoriser|prepare|preparer)\b.*\b(commandes?|whatsapp|accessibilite|operations?)\b/;
   var CONF_OFF = /\b(sans (?:me )?(?:demander|confirmation)|ne me demande plus|plus besoin de confirm\w*)\b/;
   var CONF_ON = /\b(demande moi (?:la )?confirmation|redemande moi|confirmation (?:avant|obligatoire))\b/;
-  var OPS = /\b(ouvre|ouvrir|lance|lancer|demarre|demarrer|appelle|appeler|telephone|whatsapp|watsap|whats app|ecris|ecrire|envoie|envoyer|dis a|dis lui|message|sms|texto|configure|configurer)\b/;
+  var OPS = /\b(ouvre|ouvrir|lance|lancer|demarre|demarrer|appelle|appeler|telephone|whatsapp|watsap|whats app|ecris|ecrire|redige|rediger|compose|composer|envoie|envoyer|dis a|dis lui|message|sms|texto|configure|configurer)\b/;
 
   var MEMOIRE = /^(?:jarvis )?(?:retiens|souviens toi|rappelle toi|n oublie pas|oublie tout|efface (?:tout|ta memoire|la memoire)|qu est ce que tu sais|que sais tu)\b/;
   var P = null;                       // question en attente (confirmation, nom du contact, texte du message…)
@@ -44,15 +44,28 @@
   }
 
   // ---------- Comprendre l'ordre sans internet : les phrases habituelles (marche même si l'IA est pleine) ----------
-  var WA_RE = /(?:^|[\s,])(?:écris|ecris|écrire|ecrire|envoie|envoi|envoyer|dis|ecrit|écrit)(?:[- ]moi)?(?: un (?:message|sms|texto))?(?: (?:sur )?(?:whatsapp|watsap|whats app))?\s+(?:à|a)\s+(.+?)(?:\s+sur\s+(?:whatsapp|watsap|whats app))?(?:\s+(?:que|qu['’]|:)\s*(.+))?$/i;
   var CALL_RE = /^(?:(?:jarvis|dis)[ ,]+)?(?:(?:peux tu|pourrais tu|tu peux)\s+)?(?:appelle|appeler|telephone a|téléphone à|telephone|passe un appel à|passe un appel a)(?:[- ]moi)?\s+(.+)$/i;
+  // « écris à Maman que j'arrive », « écris sur WhatsApp à Jean », « rédige un message WhatsApp à Maman et envoie-le »…
   function localIntent(raw) {
-    var s = String(raw || "").trim().replace(/[.!?]+$/, "");
-    var m = WA_RE.exec(s);
-    if (m && (/(whatsapp|watsap|whats app|message|sms|texto|ecris|ecrire|envoie|envoyer)/.test(norm(s)) || m[2])) {
-      var tx = (m[2] || "").trim();
-      if (tx) tx = tx.charAt(0).toUpperCase() + tx.slice(1) + (/[.!?]$/.test(tx) ? "" : ".");
-      return { action: "whatsapp", contact: m[1].trim(), text: tx };
+    var s = String(raw || "").trim().normalize("NFC").replace(/[.!?]+$/, "");
+    s = s.replace(/[\s,]*(?:et|puis|ensuite|apr[eè]s)?\s*(?:envoie|envoi|envoyer)[- ](?:le|la|lui)\s*$/i, "").trim();
+    var d = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    var vm = /(?:^|[\s,])(ecris|ecrire|ecrit|envoie|envoi|envoyer|redige|rediger|compose|composer|dis)(?:[- ]moi)?\b/i.exec(d);
+    if (vm) {
+      var app = /\b(whatsapp|watsap|whats app)\b/i.test(d), msg = /\b(message|sms|texto)\b/i.test(d);
+      var from = vm.index + vm[0].length, rest = d.slice(from);
+      var cm = /\b(?:a|au|aux)\s+(.+?)(?=\s+(?:sur\s+(?:whatsapp|watsap|whats app)|que|qu|pour lui dire|en lui disant)\b|\s*:|$)/i.exec(rest);
+      var contact = cm ? s.slice(from + cm.index + cm[0].length - cm[1].length, from + cm.index + cm[0].length).trim() : "";
+      if (/^(whatsapp|watsap|whats app|propos|peu pres)\b/i.test(norm(contact))) contact = "";
+      var ok = app || msg || (contact && /^(ecris|ecrire|ecrit|dis|redige|rediger|compose|composer)$/i.test(vm[1]));
+      if (ok && (contact || app || msg)) {
+        var tail = cm ? rest.slice(cm.index + cm[0].length) : rest;
+        var tm = /(?:\bque\b|\bqu['’]|:|pour lui dire|en lui disant)\s*(.+)$/i.exec(tail);
+        var tx = "";
+        if (tm) { var off = from + (cm ? cm.index + cm[0].length : 0) + tm.index + tm[0].length - tm[1].length; tx = s.slice(off).trim(); }
+        if (tx) tx = tx.charAt(0).toUpperCase() + tx.slice(1) + (/[.!?]$/.test(tx) ? "" : ".");
+        return { action: "whatsapp", contact: contact, text: tx };
+      }
     }
     var c = CALL_RE.exec(s);
     if (c) return { action: "call", contact: c[1].replace(/\s+(sur whatsapp|svp|s il te plait)$/i, "").trim() };
