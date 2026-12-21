@@ -24,6 +24,7 @@
   var CONF_ON = /\b(demande moi (?:la )?confirmation|redemande moi|confirmation (?:avant|obligatoire))\b/;
   var OPS = /\b(ouvre|ouvrir|lance|lancer|demarre|demarrer|appelle|appeler|telephone|whatsapp|watsap|whats app|ecris|ecrire|envoie|envoyer|dis a|dis lui|message|sms|texto|configure|configurer)\b/;
 
+  var MEMOIRE = /^(?:jarvis )?(?:retiens|souviens toi|rappelle toi|n oublie pas|oublie tout|efface (?:tout|ta memoire|la memoire)|qu est ce que tu sais|que sais tu)\b/;
   var P = null;                       // question en attente (confirmation, nom du contact, texte du message…)
   function ask_(p) { p.t = Date.now(); P = p; }
 
@@ -59,26 +60,65 @@
   }
 
   // ---------- Contacts ----------
+  // « ma mère » peut s'appeler Maman, Mère, Mom… dans tes contacts : on essaie les noms de la famille, et on retient le surnom une fois trouvé.
+  var FAM = [
+    ["mere", "maman", "mama", "mom", "mum", "mother"],
+    ["pere", "papa", "dad", "daddy", "father"],
+    ["femme", "epouse", "cherie", "amour", "bebe", "wife"],
+    ["mari", "epoux", "cheri", "amour", "bebe", "husband"],
+    ["frere", "bro", "brother"],
+    ["soeur", "sis", "sister"],
+    ["oncle", "tonton", "uncle"],
+    ["tante", "tata", "tati", "aunt"],
+    ["grand mere", "mamie", "mamy", "granny"],
+    ["grand pere", "papi", "papy"],
+    ["fils", "son"],
+    ["fille", "daughter"]
+  ];
+  var aliasFrom = "";                  // surnom que Jarvis est en train d'apprendre (ex. « ma mere »)
+  function aliases() { try { return JSON.parse(ls("jarvis_alias", "{}")) || {}; } catch (e) { return {}; } }
+  function saveAlias(from, name) {
+    if (!from || !name) return;
+    var a = aliases(); a[from] = name; lsSet("jarvis_alias", JSON.stringify(a));
+  }
+  function variants(q) {
+    var n = norm(q), out = [], al = aliases()[n];
+    if (al) out.push(al);
+    out.push(String(q).trim());
+    var core = n.replace(/^(?:ma|mon|mes|ta|ton|tes|sa|son|ses|notre|la|le|les|l)\s+/, "");
+    for (var i = 0; i < FAM.length; i++) {
+      if (FAM[i].indexOf(core) >= 0) { out = out.concat(FAM[i]); break; }
+    }
+    if (core && core !== n) out.push(core);
+    var seen = {}, res = [];
+    out.forEach(function (v) { var k = norm(v); if (k && !seen[k]) { seen[k] = 1; res.push(v); } });
+    return res;
+  }
   async function resolve(q, again) {
     if (q && typeof q === "object") return { num: q.p, name: q.n };
     q = String(q || "").trim();
     var digits = q.replace(/[^\d+]/g, "");
-    if (digits.replace(/\D/g, "").length >= 7) return { num: digits, name: q };          // un numéro dit tel quel
-    var raw = String(bridge().findContact(q));
-    if (raw === "need:contacts") {
-      try { bridge().setup(); } catch (e) {}
-      return done("J'ai besoin d'accéder à tes contacts. Autorise-les, puis redis-moi la commande.");
+    if (digits.replace(/\D/g, "").length >= 7) { aliasFrom = ""; return { num: digits, name: q }; }   // un numéro dit tel quel
+    var list = [], vs = variants(q);
+    for (var i = 0; i < vs.length && !list.length; i++) {
+      var raw = String(bridge().findContact(vs[i]));
+      if (raw === "need:contacts") {
+        try { bridge().setup(); } catch (e) {}
+        ask_({ kind: "retry", q: q, next: again });
+        return done("J'ai besoin d'accéder à tes contacts. Autorise-les, puis dis-moi « c'est bon » et je continue.", true);
+      }
+      try { list = JSON.parse(raw); } catch (e) { list = []; }
     }
-    var list = [];
-    try { list = JSON.parse(raw); } catch (e) { list = []; }
     if (!list.length) {
-      ask_({ kind: "who", next: again });
-      return done("Je ne trouve pas « " + q + " » dans tes contacts. Dis-moi son nom exact ou son numéro.", true);
+      var learn = aliasFrom || norm(q);
+      ask_({ kind: "who", next: function (nm) { aliasFrom = learn; return again(nm); } });
+      return done("Je ne trouve pas « " + q + " » dans tes contacts. Dis-moi son nom exact ou son numéro, et je m'en souviendrai.", true);
     }
     if (list.length > 1) {
-      ask_({ kind: "choose", list: list, next: again });
+      ask_({ kind: "choose", list: list, next: function (c) { if (aliasFrom) { saveAlias(aliasFrom, c.n); aliasFrom = ""; } return again(c); } });
       return done("J'en ai trouvé plusieurs : " + list.map(function (c) { return c.n; }).join(", ") + ". Lequel ?", true);
     }
+    if (aliasFrom) { saveAlias(aliasFrom, list[0].n); aliasFrom = ""; }      // la prochaine fois, ce surnom suffira
     return { num: list[0].p, name: list[0].n };
   }
 
@@ -171,6 +211,14 @@
       return undefined;                                                    // autre chose : c'est une nouvelle demande
     }
     if (NON.test(t)) return done("D'accord, j'annule.");
+    if (p.kind === "retry") {
+      if (t.split(" ").length > 6) return undefined;                  // longue phrase : c'est une nouvelle demande
+      // il a autorisé les contacts : on reprend là où on s'était arrêté
+      var st = null; try { st = JSON.parse(bridge().state()); } catch (e) {}
+      if (st && st.contacts) return p.next(p.q);
+      P = p; p.t = Date.now();
+      return done("Je n'ai pas encore l'accès aux contacts. Autorise-les dans la fenêtre d'Android, puis redis « c'est bon ».", true);
+    }
     if (p.kind === "who" || p.kind === "text") return p.next(raw);
     if (p.kind === "choose") {
       var hit = p.list.filter(function (c) { var n = norm(c.n); return n === t || (t.length > 1 && (n.indexOf(t) >= 0 || t.indexOf(n) >= 0)); });
@@ -188,12 +236,14 @@
     var raw = String(text || "").trim();
     if (!raw) return null;
     var t = norm(raw);
+    if (!P) aliasFrom = "";
     if (P) { var f = await followUp(raw, t); if (f !== undefined) return f; }
     if (CONF_OFF.test(t)) { lsSet("jarvis_confirm", "0"); return done("C'est noté : j'enverrai et j'appellerai sans te demander. Dis « demande-moi confirmation » pour revenir en arrière."); }
     if (CONF_ON.test(t)) { lsSet("jarvis_confirm", "1"); return done("C'est noté : je te demanderai confirmation avant d'envoyer un message ou d'appeler."); }
     if (SETUP.test(t) && t.split(" ").length < 14) return setup();
     var m = OPEN.exec(t);
     if (m && m[2].split(" ").length <= 4) return openApp(m[2]);
+    if (MEMOIRE.test(t)) return null;                               // « retiens que mon frère s'appelle Jean » : c'est de la mémoire, pas un appel
     if (!OPS.test(t) || t.split(" ").length > 70) return null;
     var it = localIntent(raw) || await intent(raw);
     if (!it || it.action === "none") {
