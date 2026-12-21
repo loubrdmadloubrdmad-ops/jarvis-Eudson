@@ -147,6 +147,15 @@ function otherBrains(env) {
   return list;
 }
 
+// Garde-fou : la discussion ne peut rien envoyer. Si l'IA prétend avoir envoyé un message, on dit la vérité à la place.
+const FAUX_ENVOI = /(c['’]est (bien |déjà )?envoy[ée]|(j['’]ai|je (l['’]|le |la |lui |leur )+ai) (bien |déjà )?envoy[ée]|(le |ton |ce )?message (est |a été |vient d['’]être )?(bien )?envoy[ée]|c['’]est parti|je viens de (le |lui |l['’])?envoyer|message envoy[ée] à)/i;
+function honnete(t, vraiEnvoi) {
+  // vraiEnvoi : le carnet partagé dit qu'un vrai message vient de partir du téléphone, alors Jarvis peut en parler
+  if (vraiEnvoi || typeof t !== "string" || t.indexOf("```") !== -1 || !FAUX_ENVOI.test(t)) return t;
+  return "Attention, mon gars : ici, dans la discussion, je n'envoie rien, donc je n'ai rien envoyé. " +
+    "Pour écrire à quelqu'un, dis par exemple : écris à Maman que j'arrive. Je te demande de confirmer, puis je l'envoie vraiment sur WhatsApp.";
+}
+
 const json = (status, obj) =>
   new Response(JSON.stringify(obj), {
     status,
@@ -248,6 +257,7 @@ export default {
       }
     }
     const hist = Array.isArray(body.history) ? body.history : [];
+    const vraiEnvoi = hist.some((h) => h && typeof h.content === "string" && h.content.indexOf("message WhatsApp envoy") !== -1);
     const lastBot = hist.length ? String((hist[hist.length - 1] || {}).content || "") : "";
     const prof = body.prof === true;
     const codeMode = !prof && (CODE_WORDS.test(message) || lastBot.indexOf("```") !== -1);
@@ -318,7 +328,7 @@ export default {
             const outParts = (data.candidates && data.candidates[0] && data.candidates[0].content
               && data.candidates[0].content.parts) || [];
             const reply = outParts.map((p) => p.text || "").join("").trim();
-            return json(200, { reply: reply || "Je n'ai pas de réponse." });
+            return json(200, { reply: honnete(reply, vraiEnvoi) || "Je n'ai pas de réponse." });
           }
           // 404 = modèle indisponible : on garde le vrai code d'erreur (surcharge...) pour le message
           if (r.status !== 404 || !lastStatus) lastStatus = r.status;
@@ -335,7 +345,7 @@ export default {
           try {
             const text = await b.call(sys, msgs,
               prof ? 1500 : codeMode ? 8192 : 400, prof ? 0.5 : codeMode ? 0.4 : 0.9, ctrl.signal);
-            if (text) return json(200, { reply: text });
+            if (text) return json(200, { reply: honnete(text, vraiEnvoi) });
           } catch (e) { /* on passe au suivant */ }
           finally { clearTimeout(t); }
         }
